@@ -1,6 +1,11 @@
 # Hardware
 
-This page lists the systems studied for inclusion in this project.
+This page lists the systems studied for inclusion in this project. Below are the models I personally support.
+
+# SR-HUB, IA-HUB and HSA-HUB
+
+Can be used with this project by use of a patch kit which is not developed or supported by me, nor can it be included in this repository. Please [email me](mailto:inaxeon@hotmail.com) for more information.
+
 # Yale branded MZ-1 K60 (supported)
 
 ![Yale MZ-1](images/yalemz1.jpg)

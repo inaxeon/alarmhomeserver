@@ -16,7 +16,7 @@ In this project the official (typically XMPP based) management interface is exha
 OK so there might be bugs. But we can fix them :)
 # Which alarm systems will it work with?
 
-Presently, not many. See the [hardware page for more details](docs/hardware.md).
+See the [hardware page for more details](docs/hardware.md).
 # Configuring a system to work with this project
 
 First read the [hardware page](docs/hardware.md) to see if you have a compatible system.
