@@ -5,14 +5,10 @@ Reverse engineered server for Climax alarm systems
 Matthew Millman (inaxeon@hotmail.com)
 --------------------------------------------------------------------------------
 serial_transport.py:
-Transport for legacy Yale panels (HSA6400/EF-PANEL) running the serial remote
-control firmware patch. See the SERIAL_PROTOCOL.md document which accompanies
-that project for the full protocol definition.
 
-Every line in both directions is printable ASCII, ends with `|XX\\n` where XX is
-a CRC-8 of the text before the bar, and multi-line "list" replies are terminated
-by an empty line. Unsolicited messages may arrive at any time, including between
-a command and its reply.
+Serial transport for telecommunicating panels with the serial interface firmware
+patch.
+
 --------------------------------------------------------------------------------
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -66,7 +62,7 @@ def crc8(text: str) -> int:
 
 
 def split_crc(line: str) -> Optional[str]:
-    """Returns the text of a received line, or None if its CRC is missing or wrong."""
+    # Returns the text of a received line, or None if its CRC is missing or wrong.
     text, bar, digits = line.rpartition("|")
     if bar and re.fullmatch(r"[0-9A-Fa-f]{2}", digits) and int(digits, 16) == crc8(text):
         return text
@@ -82,18 +78,6 @@ def _redact(text: str) -> str:
 
 
 class SerialTransport:
-    """
-    Implements PanelTransport over a serial port.
-
-    send_command(body, context_handle, ...): body is the complete line to send, minus the CRC (the
-    panel adds its PIN), and context_handle is the letter(s) which the reply starts with. A reply
-    starting with '*' (the panel's generic error) always completes the command. The reply is
-    returned as the line, or for list replies the header and entries joined by newlines.
-
-    Anything which isn't the reply to the outstanding command is passed to the message callback as
-    (message, False), on a dedicated thread so the callback may itself send commands.
-    """
-
     def __init__(
         self, identifier: str, port_name: str, port: Optional[serial.SerialBase] = None, log_traffic: bool = False
     ):
