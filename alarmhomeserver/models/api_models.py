@@ -76,9 +76,26 @@ class AlarmSummaryDto(ApiModel):
     is_polling_alarm: bool
     # Whether the Mode screen's periodic poll should also auto-refresh the open-devices list.
     should_auto_refresh_open_dcs: bool
+    # Is media viewing from cameras possible?
     can_view_media: bool
+    # Can have controllable devices i.e. power switch
     can_control_devices: bool
+    # Can the log be read from the panel?
     can_view_history: bool
+    # Whether each user has a CID report setting.
+    can_configure_user_cid: bool
+    # Whether devices can be bypassed.
+    can_bypass: bool
+    # Whether the alarm reports door/window contact open/closed states.
+    can_track_dc_states: bool
+    # Whether the alarm reports device activity as it happens (see Device.last_activity).
+    have_live_events: bool
+    # A legacy panel (HSA6400/EF-PANEL) which is controlled over a serial port.
+    is_tele_panel: bool
+    # Whether sounds have several volume levels rather than just on/off.
+    have_sound_levels: bool
+    # Does the siren have the comfort LED feature?
+    have_comfort_led: bool
 
 
 class SavedMediaDto(ApiModel):
@@ -110,6 +127,7 @@ class DeviceDto(ApiModel):
     attribute: _by_name_enum(DeviceAttribute)
     radio_identifier: Optional[str] = None
     bypass: bool = False
+    last_activity: Optional[datetime.datetime] = None
 
     @staticmethod
     def from_device(d: Device) -> "DeviceDto":
@@ -120,6 +138,7 @@ class DeviceDto(ApiModel):
             attribute=d.attribute,
             radio_identifier=d.radio_identifier,
             bypass=d.bypass,
+            last_activity=d.last_activity,
         )
 
 

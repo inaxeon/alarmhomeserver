@@ -7,6 +7,13 @@ let shouldAutoRefreshOpenDcs = false;
 let canViewMedia = false;
 let canControlDevices = false;
 let canViewHistory = false;
+let canConfigureUserCid = true;
+let canBypass = true;
+let canTrackDcStates = true;
+let haveLiveEvents = false;
+let isTelePanel = false;
+let haveSoundLevels = true;
+let haveComfortLed = true;
 let isModeChanging = false;
 
 const $ = (sel) => document.querySelector(sel);
@@ -65,6 +72,7 @@ async function loadSummary() {
     canViewMedia = !!alarm.canViewMedia;
     canControlDevices = !!alarm.canControlDevices;
     canViewHistory = !!alarm.canViewHistory;
+    applyAlarmCapabilities(alarm);
     updateModeButtons();
     updatePairingGate();
     updateWalkTestGate();
@@ -78,6 +86,9 @@ async function loadSummary() {
 // polling alarms don't auto-load it at all; the user must hit Refresh to trigger that live query.
 async function loadModeView() {
     await loadSummary().catch(reportError);
+
+    if (!canTrackDcStates)
+        return;
 
     if (isPollingAlarm) {
         $('#openDevices').innerHTML = '';
@@ -123,6 +134,34 @@ function updateWalkTestGate() {
     const navLink = document.querySelector('nav a[data-view="walktest"]');
     if (navLink)
         navLink.classList.toggle('disabled', currentMode !== 'Disarm');
+}
+
+// What this alarm type can and can't do, from the same summary the rest of the page is built from.
+// Sets the flags, then hides whatever doesn't apply to the static parts of the page.
+function applyAlarmCapabilities(alarm) {
+    canConfigureUserCid = !!alarm.canConfigureUserCid;
+    canBypass = !!alarm.canBypass;
+    canTrackDcStates = !!alarm.canTrackDcStates;
+    haveLiveEvents = !!alarm.haveLiveEvents;
+    isTelePanel = !!alarm.isTelePanel;
+    haveSoundLevels = !!alarm.haveSoundLevels;
+    haveComfortLed = !!alarm.haveComfortLed;
+
+    $('#cidHeader').hidden = !canConfigureUserCid;
+    $('#newLatchField').hidden = !canConfigureUserCid;
+    $('#deviceBypassField').hidden = !canBypass;
+    $('#openDevicesPane').hidden = !canTrackDcStates;
+    $('#lastActivityHeader').hidden = !haveLiveEvents;
+
+    // Tele panels have a single set of delays, which this pane presents along with the sounds.
+    $('#awayArmHeading').textContent = isTelePanel ? 'Delays/Sounds' : 'Away Arm';
+    $('#homeArmPane').hidden = isTelePanel;
+    $('#supervisionField').hidden = isTelePanel;
+    $('#comfortLedField').hidden = !haveComfortLed;
+    $('#comfortLedSendField').hidden = !haveComfortLed;
+
+    $('#identifierLabel').textContent = isTelePanel ? 'Port' : 'MAC';
+    $('#ipAddressField').hidden = isTelePanel;
 }
 
 // Hidden entirely rather than just disabled: the backend already knows definitively whether
@@ -329,10 +368,13 @@ async function loadDevices() {
             <td>${d.index}</td>
             <td><strong>${escapeHtml(d.name)}</strong></td>
             <td class="muted">${escapeHtml(d.type)}</td>
-            <td class="muted nowrap" style="text-align:right">Edit &rsaquo;</td>
-        </tr>`).join('');
+            ${haveLiveEvents
+                ? `<td class="muted">${d.lastActivity ? escapeHtml(formatAge((Date.now() - new Date(d.lastActivity)) / 1000)) : '-'}</td>`
+                : ''}
+                            <td class="muted nowrap" style="text-align:right">Edit &rsaquo;</td>
+                        </tr>`).join('');
 
-    status.textContent = 'No devices.';
+                    status.textContent = 'No devices.';
     status.hidden = devices.length > 0;
 
     $('#devices').querySelectorAll('tr').forEach(row => {
@@ -396,7 +438,9 @@ async function loadDevice(index) {
 $('#deviceBack').onclick = () => location.hash = '#devices';
 
 $('#saveDevice').onclick = (e) => guard(e.target, async () => {
-    const body = { name: $('#deviceName').value, bypass: $('#deviceBypass').checked };
+    const body = { name: $('#deviceName').value };
+    if (canBypass)
+        body.bypass = $('#deviceBypass').checked;
 
     if (!$('#deviceModeField').hidden)
         body.attribute = $('#deviceMode').value;
@@ -431,7 +475,9 @@ async function loadUsers() {
             <td data-label="Name"><input class="u-name" value="${escapeHtml(u.name)}" maxlength="10" /></td>
             <td data-label="PIN"><input class="u-pin" value="${escapeHtml(u.pin ?? '')}" inputmode="numeric"
                       placeholder="${u.pinMasked ? 'Hidden - retype to save' : ''}" /></td>
-            <td data-label="CID"><input class="u-latch" type="checkbox" ${u.latch ? 'checked' : ''} /></td>
+            ${canConfigureUserCid
+                ? `<td data-label="CID"><input class="u-latch" type="checkbox" ${u.latch ? 'checked' : ''} /></td>`
+                : ''}
             <td class="actions" style="text-align:right">
                 <button class="small u-save">Save</button>
                 ${u.index === 1 ? '' : '<button class="small danger u-del">Delete</button>'}
@@ -449,7 +495,7 @@ async function loadUsers() {
             await Api.post(`/panel/${encodeURIComponent(id)}/users/${index}`, {
                 name: row.querySelector('.u-name').value,
                 pin: row.querySelector('.u-pin').value,
-                latch: row.querySelector('.u-latch').checked
+                latch: row.querySelector('.u-latch')?.checked ?? false
             });
             toast('User saved');
             await loadUsers();
@@ -896,7 +942,13 @@ async function loadInfo() {
 
 const DELAY_OPTIONS = Array.from({ length: 13 }, (_, i) => [i * 10, i === 0 ? 'No delay' : `${i * 10} seconds`]);
 
+// Tele panels only offer delays up to 70 seconds. The value is still in seconds - the server translates it.
+const TELE_DELAY_OPTIONS = DELAY_OPTIONS.slice(0, 8);
+
 const SOUND_OPTIONS = [[0, 'No sound'], [1, 'Low'], [2, 'Medium'], [3, 'High']];
+
+// For alarms whose sounds are just on or off.
+const SOUND_ON_OFF_OPTIONS = [[0, 'No sound'], [1, 'Enabled']];
 
 const SUPERVISION_OPTIONS = [[0, 'Disable'], [1440, '24 hours']];
 
@@ -927,21 +979,24 @@ async function loadSystemConfig() {
 
     const config = await Api.get(`/panel/${encodeURIComponent(id)}/config`);
 
+    const delayOptions = isTelePanel ? TELE_DELAY_OPTIONS : DELAY_OPTIONS;
+    const soundOptions = haveSoundLevels ? SOUND_OPTIONS : SOUND_ON_OFF_OPTIONS;
+
     fillSirenOptions($('#sirenComfortLed'), COMFORT_LED_OPTIONS);
     fillSirenOptions($('#sirenTamper'), SIREN_TOGGLE_OPTIONS);
     fillSirenOptions($('#sirenEntryExitConfirm'), SIREN_TOGGLE_OPTIONS);
 
-    fillConfigOptions($('#awayEntryDelay'), DELAY_OPTIONS, config.awayArmEntryDelay);
-    fillConfigOptions($('#awayExitDelay'), DELAY_OPTIONS, config.awayArmExitDelay);
-    fillConfigOptions($('#awayEntryDelaySound'), SOUND_OPTIONS, config.awayArmEntryDelaySound);
-    fillConfigOptions($('#awayExitDelaySound'), SOUND_OPTIONS, config.awayArmExitDelaySound);
+    fillConfigOptions($('#awayEntryDelay'), delayOptions, config.awayArmEntryDelay);
+    fillConfigOptions($('#awayExitDelay'), delayOptions, config.awayArmExitDelay);
+    fillConfigOptions($('#awayEntryDelaySound'), soundOptions, config.awayArmEntryDelaySound);
+    fillConfigOptions($('#awayExitDelaySound'), soundOptions, config.awayArmExitDelaySound);
 
-    fillConfigOptions($('#homeEntryDelay'), DELAY_OPTIONS, config.homeArmEntryDelay);
-    fillConfigOptions($('#homeExitDelay'), DELAY_OPTIONS, config.homeArmExitDelay);
-    fillConfigOptions($('#homeEntryDelaySound'), SOUND_OPTIONS, config.homeArmEntryDelaySound);
-    fillConfigOptions($('#homeExitDelaySound'), SOUND_OPTIONS, config.homeArmExitDelaySound);
+    fillConfigOptions($('#homeEntryDelay'), delayOptions, config.homeArmEntryDelay);
+    fillConfigOptions($('#homeExitDelay'), delayOptions, config.homeArmExitDelay);
+    fillConfigOptions($('#homeEntryDelaySound'), soundOptions, config.homeArmEntryDelaySound);
+    fillConfigOptions($('#homeExitDelaySound'), soundOptions, config.homeArmExitDelaySound);
 
-    fillConfigOptions($('#doorContactSound'), SOUND_OPTIONS, config.doorContactSound);
+    fillConfigOptions($('#doorContactSound'), soundOptions, config.doorContactSound);
     fillConfigOptions($('#supervision'), SUPERVISION_OPTIONS, config.supervision);
     fillConfigOptions($('#sirenLength'), SIREN_LENGTH_OPTIONS, config.sirenLength);
 }
@@ -1049,7 +1104,7 @@ function activate(route) {
 
                 // Server-computed: both CTC types already get a live read of this on every view
                 // load/Refresh, so only ML benefits from polling it here too.
-                if (shouldAutoRefreshOpenDcs)
+                if (canTrackDcStates && shouldAutoRefreshOpenDcs)
                     await loadOpen(false);
             } catch (e) {
                 // Anything else is likely transient, but a gone alarm will not come back on its
@@ -1118,6 +1173,7 @@ async function init() {
             canViewMedia = !!chosen.canViewMedia;
             canControlDevices = !!chosen.canControlDevices;
             canViewHistory = !!chosen.canViewHistory;
+            applyAlarmCapabilities(chosen);
             updateControlGate();
             updateHistoryGate();
             updateMediaGate();

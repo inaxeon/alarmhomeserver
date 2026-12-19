@@ -45,7 +45,7 @@
                         <select id="asUser" style="width:auto"></select>
                     </div>
                 </div>
-                <div class="body pane">
+                <div class="body pane" id="openDevicesPane">
                     <div class="row" style="justify-content:space-between;margin-bottom:14px">
                         <h3 class="subhead" style="margin:0">Windows and doors open</h3>
                         <button class="small" id="refreshOpen">Refresh</button>
@@ -108,7 +108,7 @@
                             <th style="width:70px">Slot</th>
                             <th>Name</th>
                             <th>PIN</th>
-                            <th style="width:110px">CID report</th>
+                            <th id="cidHeader" style="width:110px">CID report</th>
                             <th style="width:150px"></th>
                         </tr>
                     </thead>
@@ -124,7 +124,7 @@
                             <label for="newPin">PIN</label>
                             <input id="newPin" inputmode="numeric" pattern="[0-9]*" />
                         </div>
-                        <div class="field">
+                        <div class="field" id="newLatchField">
                             <label>&nbsp;</label>
                             <div class="check">
                                 <input type="checkbox" id="newLatch" />
@@ -169,6 +169,7 @@
                             <th style="width:44px">Index</th>
                             <th>Name</th>
                             <th>Type</th>
+                            <th id="lastActivityHeader" style="width:150px">Last activity</th>
                             <th style="width:1%"></th>
                         </tr>
                     </thead>
@@ -246,7 +247,7 @@
                 </div>
                 <div id="configPanes">
                     <div class="body pane">
-                        <h3 class="subhead">Away Arm</h3>
+                        <h3 class="subhead" id="awayArmHeading">Away Arm</h3>
                         <div class="grid">
                             <div class="field">
                                 <label for="awayEntryDelay">Entry delay</label>
@@ -270,7 +271,7 @@
                         </div>
                     </div>
 
-                    <div class="body pane">
+                    <div class="body pane" id="homeArmPane">
                         <h3 class="subhead">Home Arm</h3>
                         <div class="grid">
                             <div class="field">
@@ -302,7 +303,7 @@
                                 <label for="doorContactSound">Door contact chime sound</label>
                                 <select id="doorContactSound"></select>
                             </div>
-                            <div class="field">
+                            <div class="field" id="supervisionField">
                                 <label for="supervision">Supervision</label>
                                 <select id="supervision"></select>
                             </div>
@@ -319,11 +320,11 @@
                     <div class="body pane">
                         <h3 class="subhead">Siren</h3>
                         <div class="grid">
-                            <div class="field">
+                            <div class="field" id="comfortLedField">
                                 <label for="sirenComfortLed">Comfort LED</label>
                                 <select id="sirenComfortLed"></select>
                             </div>
-                            <div class="field">
+                            <div class="field" id="comfortLedSendField">
                                 <label>&nbsp;</label>
                                 <button class="primary" id="saveSirenComfortLed">Send</button>
                             </div>
@@ -352,10 +353,10 @@
                 <h2>Info</h2>
                 <div class="body">
                     <div class="kv">
-                        <div>MAC<strong id="identifier">-</strong></div>
+                        <div><span id="identifierLabel">MAC</span><strong id="identifier">-</strong></div>
                         <div>Type<strong id="type">-</strong></div>
                         <div>Version<strong id="version">-</strong></div>
-                        <div>IP address<strong id="ipAddress">-</strong></div>
+                        <div id="ipAddressField">IP address<strong id="ipAddress">-</strong></div>
                         <div>Last mode change by<strong id="lastUser">-</strong></div>
                     </div>
                 </div>

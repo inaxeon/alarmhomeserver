@@ -37,6 +37,10 @@ def _unknown_member(cls, value):
     return pseudo
 
 
+class PanelError(Exception):
+    ...
+
+
 class PanelMode(enum.IntEnum):
     # Real states
     Disarm = 0
@@ -65,6 +69,11 @@ class PanelType(enum.Enum):
     ML_yaukoz = "ML_yaukoz"
     CTC_XMPP = "CTC_XMPP"
     CTC_Polling = "CTC_Polling"
+    HSA6400 = "HSA6400"
+    EF_PANEL = "EF_PANEL"
+
+
+TELE_PANEL_TYPES = (PanelType.HSA6400, PanelType.EF_PANEL)
 
 
 class DeviceType(enum.IntEnum):
@@ -128,6 +137,8 @@ class Device:
     name: Optional[str] = None
     radio_identifier: Optional[str] = None
     bypass: bool = False
+    # When the panel last reported activity (an E message) from this device. UTC. Serial panels only.
+    last_activity: Optional[datetime.datetime] = None
 
 
 @dataclasses.dataclass

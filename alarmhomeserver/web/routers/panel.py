@@ -33,9 +33,11 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, StreamingResponse
 
 from alarmhomeserver.models.alarm import (
+    TELE_PANEL_TYPES,
     DeviceStatus,
     DeviceType,
     LearnedDevice,
+    PanelError,
     PanelMode,
     PanelType,
     WalkNotification,
@@ -91,6 +93,8 @@ def _get_panel_or_404(request: Request, identifier: Optional[str]):
 
 
 def _to_summary(alarm) -> AlarmSummaryDto:
+    is_tele_panel = alarm.type in TELE_PANEL_TYPES
+
     return AlarmSummaryDto(
         identifier=alarm.identifier,
         friendly_name=alarm.backend_config.friendly_name if alarm.backend_config else None,
@@ -104,7 +108,15 @@ def _to_summary(alarm) -> AlarmSummaryDto:
         should_auto_refresh_open_dcs=alarm.type not in (PanelType.CTC_Polling, PanelType.CTC_XMPP),
         can_view_media=bool(alarm.backend_config and alarm.backend_config.media_save_path),
         can_control_devices=any(d.type in (DeviceType.PowerSwitch, DeviceType.PirCamera) for d in alarm.devices),
-        can_view_history=alarm.type == PanelType.ML_yaukoz,
+        can_view_history=alarm.type == PanelType.ML_yaukoz or is_tele_panel,
+        can_configure_user_cid=not is_tele_panel,
+        can_bypass=not is_tele_panel,
+        can_track_dc_states=alarm.type != PanelType.HSA6400,
+        have_live_events=is_tele_panel,
+        is_tele_panel=is_tele_panel,
+        # Only ML panels have sound levels. CTC and serial panels are just on/off.
+        have_sound_levels=alarm.type == PanelType.ML_yaukoz,
+        have_comfort_led=alarm.type != PanelType.HSA6400,
     )
 
 
@@ -226,7 +238,11 @@ def set_user(identifier: str, index: int, body: SetUserRequest, request: Request
         raise HTTPException(status_code=400, detail="A name is required")
     if not body.pin or not body.pin.isdigit():
         raise HTTPException(status_code=400, detail="A numeric PIN is required")
-    if not alarm.set_user(index, body.name, body.pin, body.latch):
+    try:
+        updated = alarm.set_user(index, body.name, body.pin, body.latch)
+    except PanelError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
+    if not updated:
         raise HTTPException(status_code=500, detail="Update user failed. Pin may already be in use by another user.")
     return {}
 
@@ -238,7 +254,10 @@ def add_user(identifier: str, body: SetUserRequest, request: Request):
         raise HTTPException(status_code=400, detail="A name is required")
     if not body.pin or not body.pin.isdigit():
         raise HTTPException(status_code=400, detail="A numeric PIN is required")
-    index = alarm.add_user(body.name, body.pin, body.latch)
+    try:
+        index = alarm.add_user(body.name, body.pin, body.latch)
+    except PanelError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
     if index <= 0:
         raise HTTPException(status_code=500, detail="Failed to add user")
     return {"index": index}
@@ -247,7 +266,11 @@ def add_user(identifier: str, body: SetUserRequest, request: Request):
 @router.delete("/{identifier}/users/{index}")
 def delete_user(identifier: str, index: int, request: Request):
     alarm = _get_panel_or_404(request, identifier)
-    if not alarm.delete_user(index):
+    try:
+        deleted = alarm.delete_user(index)
+    except PanelError as ex:
+        raise HTTPException(status_code=400, detail=str(ex))
+    if not deleted:
         raise HTTPException(status_code=500, detail="Failed to delete user")
     return {}
 

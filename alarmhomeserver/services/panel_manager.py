@@ -26,20 +26,29 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import threading
-from typing import Optional
+from typing import Callable, Optional
 
-from alarmhomeserver.config import Config
-from alarmhomeserver.models.alarm import PanelBackendConfig
+import serial
+
+from alarmhomeserver.config import Config, PanelSettings
+from alarmhomeserver.interfaces import Panel
+from alarmhomeserver.models.alarm import PanelBackendConfig, PanelType
 from alarmhomeserver.panels.base_panel import BasePanel
 from alarmhomeserver.panels.ctc_panel import CtcPanel
 from alarmhomeserver.panels.ml_panel import MlPanel
+from alarmhomeserver.panels.serial_panel import PROTOCOL_VERSION, SerialPanel
 from alarmhomeserver.tls import build_server_ssl_context
 from alarmhomeserver.transports.http_polling_transport import HttpPollingTransport
+from alarmhomeserver.transports.serial_transport import SerialTransport
 from alarmhomeserver.transports.xmpp_server import XmppServer
 from alarmhomeserver.transports.xmpp_transport import XmppTransport
 
 logger = logging.getLogger(__name__)
+
+SERIAL_POLL_INTERVAL_SECONDS = 60
+_SERIAL_PANEL_TYPES = {"E": PanelType.EF_PANEL, "H": PanelType.HSA6400}
 
 
 class PanelManager:
@@ -54,20 +63,138 @@ class PanelManager:
         self._active_alarms: list[BasePanel] = []
         self._lock = threading.Lock()
         self._stale_check_task: Optional[asyncio.Task] = None
+        self._serial_task: Optional[asyncio.Task] = None
+        self._serial_pin_rejected: set[str] = set()
+        self._serial_failure_logged: set[str] = set()
+
+        # Receives realtime log events (K messages) of serial panels: (panel, type, zone, restore).
+        # Invoked on a transport thread.
+        self.tele_log_event_handler: Optional[Callable[[Panel, int, int, bool], None]] = None
 
     async def start(self) -> None:
         await self._xmpp_server.start()
         self._stale_check_task = asyncio.create_task(self._stale_polling_check_loop())
+        if self._app_settings.serial_panels:
+            self._serial_task = asyncio.create_task(self._serial_panel_loop())
 
     async def stop(self) -> None:
         if self._stale_check_task:
             self._stale_check_task.cancel()
+        if self._serial_task:
+            self._serial_task.cancel()
         await self._xmpp_server.stop()
 
         with self._lock:
             alarms = list(self._active_alarms)
         for alarm in alarms:
             alarm.close_connection()
+
+    async def _serial_panel_loop(self) -> None:
+        # Connect immediately on start-up, then check every minute for a reply to the version command
+        try:
+            await asyncio.to_thread(self._connect_missing_serial_panels)
+            while True:
+                await asyncio.sleep(SERIAL_POLL_INTERVAL_SECONDS)
+                await asyncio.to_thread(self._poll_serial_panels)
+                await asyncio.to_thread(self._connect_missing_serial_panels)
+        except asyncio.CancelledError:
+            pass
+
+    def _poll_serial_panels(self) -> None:
+        with self._lock:
+            serial_alarms = [a for a in self._active_alarms if isinstance(a, SerialPanel)]
+
+        for alarm in serial_alarms:
+            if alarm.ping():
+                alarm.sync_clock_if_due()
+                continue
+
+            with self._lock:
+                if alarm in self._active_alarms:
+                    self._active_alarms.remove(alarm)
+            logger.warning("Alarm '%s': Removed - no reply", alarm.identifier)
+            alarm.close_connection()
+
+    def _connect_missing_serial_panels(self) -> None:
+        for identifier, settings in self._app_settings.serial_panels.items():
+            with self._lock:
+                connected = any(a.identifier.lower() == identifier.lower() for a in self._active_alarms)
+            if connected or identifier in self._serial_pin_rejected:
+                continue
+
+            try:
+                self._connect_serial_panel(identifier, settings)
+            except Exception:
+                logger.exception("Alarm '%s': Unexpected failure connecting serial panel", identifier)
+
+    def _connect_serial_panel(self, identifier: str, settings: PanelSettings) -> None:
+        transport = SerialTransport(identifier, settings.serial_port, log_traffic=self._app_settings.log_serial)
+
+        try:
+            transport.open()
+        except (serial.SerialException, OSError) as ex:
+            self._log_serial_connect_failure(identifier, f"Could not open serial port {settings.serial_port}: {ex}")
+            return
+
+        # The handshake is a version query. It needs no PIN.
+        reply = transport.send_command("V ?", "V", 3)
+        match = re.fullmatch(r"V ([A-Z]) (\d+)", reply or "")
+        if match is None:
+            transport.stop()
+            self._log_serial_connect_failure(identifier, f"No reply to version query on {settings.serial_port}")
+            return
+
+        panel_type = _SERIAL_PANEL_TYPES.get(match[1])
+        if panel_type is None or int(match[2]) != PROTOCOL_VERSION:
+            transport.stop()
+            self._log_serial_connect_failure(
+                identifier, f"Unsupported panel type/protocol version on {settings.serial_port}: {reply}"
+            )
+            return
+
+        alarm = SerialPanel(
+            logging.getLogger(f"alarmhomeserver.panel.{identifier}"),
+            transport,
+            self._parse_backend_config(identifier),
+            settings.pin,
+            panel_type,
+            int(match[2]),
+            self._on_tele_log_event,
+        )
+
+        if not alarm.initialise():
+            if alarm.pin_rejected:
+                self._serial_pin_rejected.add(identifier)
+                logger.error(
+                    "Alarm '%s': The panel did not accept the configured PIN."
+                    "Correct the PIN in the configuration file and restart the service.",
+                    identifier,
+                )
+            else:
+                self._log_serial_connect_failure(identifier, "Failed to initialise serial panel")
+            alarm.close_connection()
+            return
+
+        self._serial_failure_logged.discard(identifier)
+        with self._lock:
+            self._active_alarms.append(alarm)
+        logger.info(
+            "Alarm '%s': Successfully initialised and ready (%s on %s)", identifier, panel_type.value, settings.serial_port
+        )
+        alarm.sync_clock_if_due()
+
+    def _log_serial_connect_failure(self, identifier: str, message: str) -> None:
+        # Retried every minute so only the first failure is worth warning.
+        if identifier in self._serial_failure_logged:
+            logger.debug("Alarm '%s': %s", identifier, message)
+        else:
+            self._serial_failure_logged.add(identifier)
+            logger.warning("Alarm '%s': %s. Will keep trying every %s seconds.", identifier, message, SERIAL_POLL_INTERVAL_SECONDS)
+
+    def _on_tele_log_event(self, panel: Panel, event_type: int, zone: int, restore: bool) -> None:
+        handler = self.tele_log_event_handler
+        if handler is not None:
+            handler(panel, event_type, zone, restore)
 
     async def _stale_polling_check_loop(self) -> None:
         interval = 60

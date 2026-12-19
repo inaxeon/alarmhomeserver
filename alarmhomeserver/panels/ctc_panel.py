@@ -630,7 +630,7 @@ class CtcPanel(BasePanel):
     def set_away_arm_config(self, entry_delay: int, exit_delay: int, entry_delay_sound: int, exit_delay_sound: int) -> bool:
         inner = (
             f'<edelay value="{entry_delay // 10}"/><xdelay value="{exit_delay // 10}"/>'
-            f'<ebeep value="{1 if entry_delay_sound > 0 else 0}"/><xbeep value="{1 if exit_delay_sound > 0 else 0}"/>'
+            f'<ebeep value="{entry_delay_sound}"/><xbeep value="{exit_delay_sound}"/>'
         )
         xml_text, command_id = self._build_command_xml("setAwayEnExDelay", inner)
         response = self.transport.send_command(xml_text, command_id, PROTOCOL_TIMEOUT_SECONDS)
@@ -646,7 +646,7 @@ class CtcPanel(BasePanel):
     def set_home_arm_config(self, entry_delay: int, exit_delay: int, entry_delay_sound: int, exit_delay_sound: int) -> bool:
         inner = (
             f'<edelay value="{entry_delay // 10}"/><xdelay value="{exit_delay // 10}"/>'
-            f'<ebeep value="{1 if entry_delay_sound > 0 else 0}"/><xbeep value="{1 if exit_delay_sound > 0 else 0}"/>'
+            f'<ebeep value="{entry_delay_sound}"/><xbeep value="{exit_delay_sound}"/>'
         )
         xml_text, command_id = self._build_command_xml("setHomeEnExDelay", inner)
         response = self.transport.send_command(xml_text, command_id, PROTOCOL_TIMEOUT_SECONDS)
@@ -661,7 +661,7 @@ class CtcPanel(BasePanel):
 
     def set_general_config(self, door_contact_sound: int, supervision: int, siren_length: int) -> bool:
         inner = (
-            f'<doorchime value="{1 if door_contact_sound > 0 else 0}"/>'
+            f'<doorchime value="{door_contact_sound}"/>'
             f'<supervisor value="{5 if supervision > 0 else 0}"/><alarmlength value="{siren_length}"/>'
         )
         xml_text, command_id = self._build_command_xml("setPanel", inner)

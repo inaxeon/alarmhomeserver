@@ -43,6 +43,7 @@ polling_timeout_minutes = 15
 # Advanced logging settings
 log_xmpp_streams = false
 log_xml_polling = false
+log_serial = false
 
 # Configuration block for a specific panel.
 # Once the alarm connects the server will use these settings.
@@ -57,6 +58,15 @@ emails_to = "user@testdomain.com"            # Semicolon separated list of email
 media_save_path = '/path/to/media'           # Path on disk where media files are saved to. Omit this setting to skip saving to disk.
 email_media = false                          # Set to true to email captured media to configured recipients.
 # account_number = 1234                      # For HTTP polling alarms only. See setup instructions for more information.
+
+# Telecommunicating panels on serial interface
+# [settings.panels.COM1]                       # "COM1" here is a unique identifier for the panel. Not the actual port.
+# friendly_name = "HSA6400"
+# serial_port = "COM1"                         # Actual port the panel is connected to
+# pin = "1234"                                 # Four digit PIN accepted by the alarm
+# emails_from_name = "Yale HSA6400"            # Name notification emails are sent from.
+# emails_from_address = "alarm@testdomain.com" # Address notification emails are sent from.
+# emails_to = "user@testdomain.com"            # Semicolon separated list of emails notifications are sent to.
 
 [logging]
 level = "INFO"

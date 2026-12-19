@@ -15,6 +15,11 @@
     box-sizing: border-box;
 }
 
+/* Several elements here set their own display, which would otherwise override the hidden attribute. */
+[hidden] {
+    display: none !important;
+}
+
 body {
     margin: 0;
     background: var(--bg);

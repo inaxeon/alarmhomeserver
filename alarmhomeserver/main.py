@@ -55,9 +55,10 @@ async def async_main(config_path: str) -> None:
 
     app = create_app(settings, panel_manager, panel_finder, media_service)
 
+    # The CID service must be running first so serial panel events arriving immediately are handled.
+    await cid_service.start()
     await panel_manager.start()
     await panel_finder.start()
-    await cid_service.start()
 
     endpoints = _build_uvicorn_servers(app, settings)
 
@@ -79,8 +80,6 @@ async def async_main(config_path: str) -> None:
             await server.serve()
         except SystemExit:
             if critical:
-                # The web UI is this service's only reason for existing on this port - if it can't
-                # bind, running on regardless would just leave a silent, unreachable zombie process.
                 logger.error(
                     "Could not start the %s endpoint on port %s - shutting down.", label, server.config.port
                 )

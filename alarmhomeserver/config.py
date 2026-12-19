@@ -24,6 +24,7 @@ along with this program; If not, see <http://www.gnu.org/licenses/>.
 from __future__ import annotations
 
 import dataclasses
+import re
 import tomllib
 from pathlib import Path
 from typing import Optional
@@ -38,6 +39,12 @@ class PanelSettings:
     emails_to: Optional[str] = None
     media_save_path: Optional[str] = None
     email_media: Optional[bool] = None
+    serial_port: Optional[str] = None
+    pin: Optional[str] = None
+
+    @property
+    def is_serial(self) -> bool:
+        return bool(self.serial_port)
 
     @staticmethod
     def from_dict(data: dict) -> "PanelSettings":
@@ -49,12 +56,30 @@ class PanelSettings:
             emails_to=data.get("emails_to"),
             media_save_path=data.get("media_save_path"),
             email_media=data.get("email_media"),
+            serial_port=data.get("serial_port"),
+            pin=data.get("pin"),
         )
+
+
+def _validate_serial_panel(identifier: str, settings: PanelSettings) -> None:
+    if not _SERIAL_IDENTIFIER.fullmatch(identifier):
+        raise ValueError(
+            f"Serial panel section '{identifier}' invalid: name may only contain letters and numbers"
+        )
+    if not isinstance(settings.serial_port, str) or not settings.serial_port.strip():
+        raise ValueError(f"Serial panel '{identifier}': serial_port must be a non-empty string")
+    if not isinstance(settings.pin, str) or not _PIN.fullmatch(settings.pin):
+        raise ValueError(f"Serial panel '{identifier}': pin must be set to a four digit string, i.e. pin = \"1234\"")
+
+
+_SERIAL_IDENTIFIER = re.compile(r"[A-Za-z0-9]+")
+_PIN = re.compile(r"[0-9]{4}")
 
 
 @dataclasses.dataclass
 class Config:
     panels: dict[str, PanelSettings] = dataclasses.field(default_factory=dict)
+    serial_panels: dict[str, PanelSettings] = dataclasses.field(default_factory=dict)
     web_port: int = 8085
     web_username: str = ""
     web_password: str = ""
@@ -68,6 +93,7 @@ class Config:
     cid_port: int = 8765
     log_xmpp_streams: bool = False
     log_xml_polling: bool = False
+    log_serial: bool = False
     log_dir: str = "logs"
     log_file: str = "alarmhomeserver.log"
     log_level: str = "INFO"
@@ -83,13 +109,18 @@ class Config:
             raw = tomllib.load(f)
         section = raw.get("settings", raw)
 
-        panels = {
-            mac.lower(): PanelSettings.from_dict(value)
-            for mac, value in (section.get("panels") or {}).items()
+        raw_panels = {
+            name: PanelSettings.from_dict(value) for name, value in (section.get("panels") or {}).items()
         }
+        panels = {name.lower(): value for name, value in raw_panels.items()}
+
+        serial_panels = {name: value for name, value in raw_panels.items() if value.is_serial}
+        for name, value in serial_panels.items():
+            _validate_serial_panel(name, value)
 
         settings = Config(
             panels=panels,
+            serial_panels=serial_panels,
             web_port=section.get("web_port", 8085),
             web_username=section.get("web_username", ""),
             web_password=section.get("web_password", ""),
@@ -103,6 +134,7 @@ class Config:
             cid_port=section.get("cid_port", 8765),
             log_xmpp_streams=bool(section.get("log_xmpp_streams", False)),
             log_xml_polling=bool(section.get("log_xml_polling", False)),
+            log_serial=bool(section.get("log_serial", False)),
         )
 
         logging_section = raw.get("logging", {})
