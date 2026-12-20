@@ -98,8 +98,8 @@ class ModeOptionsCollection(enum.IntEnum):
     MlZoneDevices = 1  # PIR, door contact and PIR camera on ML panels
     CtcZoneDevices = 2  # PIR and door contact on CTC panels
     MlKeyFobs = 3
-    EfPanelFobsAndKeypads = 4
-    Hsa6400FobsAndKeypads = 5
+    Ctc8000Panic = 4
+    Ctc1160Panic = 5
     TeleZoneDevices = 6  # PIR and door contact on CTC-1160/CTC-8000
 
 
@@ -109,8 +109,8 @@ MODE_OPTION_VALUES: dict[ModeOptionsCollection, tuple[int, ...]] = {
     ModeOptionsCollection.MlZoneDevices: (1, 8, 2, 5),  # Burglar, Entry, Home Omit, Home Access
     ModeOptionsCollection.CtcZoneDevices: (1, 4, 2, 6),  # Burglar, Entry, Home Omit, Home Access
     ModeOptionsCollection.MlKeyFobs: (12, 15, 16, 17, 20),  # Medical/Emergency, Silent Panic, Personal Attack, Trigger Scene, Door Unlock
-    ModeOptionsCollection.EfPanelFobsAndKeypads: (0, 1, 2, 3),  # Personal Attack, Medical Emergency, Door Unlock, Duress
-    ModeOptionsCollection.Hsa6400FobsAndKeypads: (0, 1, 2, 3),  # Personal Attack, Medical Emergency, Fire, Door Unlock
+    ModeOptionsCollection.Ctc8000Panic: (0, 1, 2, 3),  # Personal Attack, Medical Emergency, Door Unlock, Duress
+    ModeOptionsCollection.Ctc1160Panic: (0, 1, 2, 3),  # Personal Attack, Medical Emergency, Fire, Door Unlock
     ModeOptionsCollection.TeleZoneDevices: (0, 3, 1, 2),  # Burglar, Entry (Away Entry), Home Omit, Home Access (Entry)
 }
 
@@ -131,9 +131,9 @@ def mode_options_collection(panel_type: PanelType, device_type: DeviceType) -> M
             return ModeOptionsCollection.TeleZoneDevices
         if device_type in (DeviceType.KeyFob, DeviceType.Keypad):
             return (
-                ModeOptionsCollection.EfPanelFobsAndKeypads
+                ModeOptionsCollection.Ctc8000Panic
                 if panel_type == PanelType.CTC_8000
-                else ModeOptionsCollection.Hsa6400FobsAndKeypads
+                else ModeOptionsCollection.Ctc1160Panic
             )
 
     return ModeOptionsCollection.NoModes

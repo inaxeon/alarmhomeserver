@@ -84,7 +84,7 @@ class AlarmCapabilitiesDto(ApiModel):
     can_track_dc_states: bool
     # Whether the alarm reports device activity as it happens (see Device.last_activity).
     have_live_events: bool
-    # A legacy panel (CTC-1160/CTC-8000) which is controlled over a serial port.
+    # A tele panel (CTC-1160/CTC-8000) which is controlled over a serial port.
     is_tele_panel: bool
     # Whether sounds have several volume levels rather than just on/off.
     have_sound_levels: bool
