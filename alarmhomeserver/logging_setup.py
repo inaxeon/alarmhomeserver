@@ -32,7 +32,7 @@ from pydantic.warnings import UnsupportedFieldAttributeWarning
 
 from alarmhomeserver.config import Config
 
-_FORMAT = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+_FORMAT = "%(asctime)s [%(levelname)s] %(message)s"
 _DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 
