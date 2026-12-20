@@ -127,6 +127,10 @@ class SerialTransport:
     def get_mac_address(self) -> Optional[str]:
         return self._identifier
 
+    @property
+    def port_name(self) -> str:
+        return self._port_name
+
     def set_message_received(self, callback: Callable[[str, bool], None]) -> None:
         self._callback = callback
 

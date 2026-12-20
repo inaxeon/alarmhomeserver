@@ -91,24 +91,52 @@ class DeviceType(enum.IntEnum):
         return _unknown_member(cls, value)
 
 
-class DeviceAttribute(enum.IntEnum):
-    Unset = 0
-    Perimeter = 1
-    Interior = 2
-    HomeDelay = 5
-    PerimeterFollower = 6
-    InteriorFollower = 7
-    Entry1 = 8
-    InteriorWithDelay = 9
-    TwentyFourHour = 10
-    TriggerScene = 17
-    SilentBurglar = 18
-    Entry2 = 19
-    BurglarOutdoor = 21
+class ModeOptionsCollection(enum.IntEnum):
+    # Which set of "Mode" choices (a device's native attribute values) applies to a device. Labels are in the web UI.
 
-    @classmethod
-    def _missing_(cls, value):
-        return _unknown_member(cls, value)
+    NoModes = 0
+    MlZoneDevices = 1  # PIR, door contact and PIR camera on ML panels
+    CtcZoneDevices = 2  # PIR and door contact on CTC panels
+    MlKeyFobs = 3
+    EfPanelFobsAndKeypads = 4
+    Hsa6400FobsAndKeypads = 5
+    TeleZoneDevices = 6  # PIR and door contact on HSA6400/EF-PANEL
+
+
+# The values (and so the only ones accepted) in each collection.
+MODE_OPTION_VALUES: dict[ModeOptionsCollection, tuple[int, ...]] = {
+    ModeOptionsCollection.NoModes: (),
+    ModeOptionsCollection.MlZoneDevices: (1, 8, 2, 5),  # Burglar, Entry, Home Omit, Home Access
+    ModeOptionsCollection.CtcZoneDevices: (1, 4, 2, 6),  # Burglar, Entry, Home Omit, Home Access
+    ModeOptionsCollection.MlKeyFobs: (12, 15, 16, 17, 20),  # Medical/Emergency, Silent Panic, Personal Attack, Trigger Scene, Door Unlock
+    ModeOptionsCollection.EfPanelFobsAndKeypads: (0, 1, 2, 3),  # Personal Attack, Medical Emergency, Door Unlock, Duress
+    ModeOptionsCollection.Hsa6400FobsAndKeypads: (0, 1, 2, 3),  # Personal Attack, Medical Emergency, Fire, Door Unlock
+    ModeOptionsCollection.TeleZoneDevices: (0, 3, 1, 2),  # Burglar, Entry (Away Entry), Home Omit, Home Access (Entry)
+}
+
+
+def mode_options_collection(panel_type: PanelType, device_type: DeviceType) -> ModeOptionsCollection:
+    if panel_type == PanelType.ML_yaukoz:
+        if device_type in (DeviceType.DoorContact, DeviceType.PIR, DeviceType.PirCamera):
+            return ModeOptionsCollection.MlZoneDevices
+        if device_type == DeviceType.KeyFob:
+            return ModeOptionsCollection.MlKeyFobs
+
+    elif panel_type in (PanelType.CTC_XMPP, PanelType.CTC_Polling):
+        if device_type in (DeviceType.DoorContact, DeviceType.PIR):
+            return ModeOptionsCollection.CtcZoneDevices
+
+    elif panel_type in TELE_PANEL_TYPES:
+        if device_type in (DeviceType.DoorContact, DeviceType.PIR):
+            return ModeOptionsCollection.TeleZoneDevices
+        if device_type in (DeviceType.KeyFob, DeviceType.Keypad):
+            return (
+                ModeOptionsCollection.EfPanelFobsAndKeypads
+                if panel_type == PanelType.EF_PANEL
+                else ModeOptionsCollection.Hsa6400FobsAndKeypads
+            )
+
+    return ModeOptionsCollection.NoModes
 
 
 class DeviceFlags(enum.IntFlag):
@@ -132,7 +160,7 @@ class SirenSetting(enum.Enum):
 class Device:
     type: DeviceType = DeviceType.Unknown
     flags: DeviceFlags = DeviceFlags(0)
-    attribute: DeviceAttribute = DeviceAttribute.Unset
+    attribute: Optional[int] = None
     index: int = 0
     name: Optional[str] = None
     radio_identifier: Optional[str] = None

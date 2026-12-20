@@ -79,7 +79,6 @@ from typing import Callable, Optional
 from alarmhomeserver.interfaces import PanelTransport
 from alarmhomeserver.models.alarm import (
     Device,
-    DeviceAttribute,
     DeviceFlags,
     DeviceState,
     DeviceStatus,
@@ -312,7 +311,7 @@ class MlPanel(BasePanel):
         return True
 
     def set_device(
-        self, index: int, name: str, attribute: Optional[DeviceAttribute], bypass: Optional[bool], chime: Optional[bool]
+        self, index: int, name: str, attribute: Optional[int], bypass: Optional[bool], chime: Optional[bool]
     ) -> bool:
         device = next((d for d in self._devices if d.index == index), None)
         if device is None:
@@ -323,8 +322,7 @@ class MlPanel(BasePanel):
             self.log_error("Device names cannot contain ',', ';' or ':'")
             return False
 
-        # Wire protocol expects the numeric code (matches how DEW?/DEM parse it back), not the name.
-        attribute_str = str(int(attribute)) if attribute is not None else ""
+        attribute_str = str(attribute) if attribute is not None else ""
 
         flags = device.flags
         if bypass is not None:
@@ -761,7 +759,7 @@ class MlPanel(BasePanel):
                 name=parts[7],
                 flags=DeviceFlags(int(parts[8], 16)),
                 radio_identifier=parts[4],
-                attribute=DeviceAttribute(int(parts[9])),
+                attribute=int(parts[9]),
             )
             device.bypass = bool(device.flags & DeviceFlags.Bypass)
             devices.append(device)
@@ -825,7 +823,7 @@ class MlPanel(BasePanel):
         if device is not None:
             device.name = parts[5]
             device.flags = DeviceFlags(int(parts[6], 16))
-            device.attribute = DeviceAttribute(int(parts[7]))
+            device.attribute = int(parts[7])
             device.bypass = bool(device.flags & DeviceFlags.Bypass)
 
         self.log_info(f"New device settings received for {device and device.type} '{device and device.name}'")

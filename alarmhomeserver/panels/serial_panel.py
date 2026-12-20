@@ -11,8 +11,6 @@ this can be used. Details TBC.
 
 TODO:
 - Door contact state startup check
-- Set clock logic needs to be smarter. Setting every 24h not going to work.
-- IP address on home screen: rename to address. show COM port
 
 Significant differences to other panel types:
 
@@ -42,13 +40,12 @@ import datetime
 import logging
 import re
 import threading
-import time
 from typing import Callable, Optional
 
 from alarmhomeserver.interfaces import Panel, PanelTransport
 from alarmhomeserver.models.alarm import (
+    MODE_OPTION_VALUES,
     Device,
-    DeviceAttribute,
     DeviceState,
     DeviceStatus,
     DeviceType,
@@ -61,6 +58,7 @@ from alarmhomeserver.models.alarm import (
     SirenSetting,
     SystemConfiguration,
     WalkNotification,
+    mode_options_collection,
 )
 from alarmhomeserver.models.history_descriptions import HistoryEntry, HistoryEventType
 from alarmhomeserver.panels.base_panel import BasePanel
@@ -84,9 +82,6 @@ _SERVICE_PIN_MESSAGE = (
     "This PIN is used by the alarm home server to control the panel, so it can't be changed or deleted here. "
     "Change it on the panel itself and update the pin setting in config.toml."
 )
-
-CLOCK_SET_INTERVAL_SECONDS = 24 * 60 * 60
-CLOCK_RETRY_SECONDS = 60 * 60
 
 _NAME_CHARACTERS = re.compile(r"[0-9A-Za-z \"&'*+\-./:]*")
 
@@ -151,19 +146,6 @@ _DEVICE_TYPES = {
     22: DeviceType.Siren,
 }
 
-# Zone types ('ATTR') of PIRs and door contacts. The panel's names in the comment, ours in the code.
-_ATTRIBUTE_FROM_PANEL = {
-    "0": DeviceAttribute.Perimeter,  # Burglar
-    "1": DeviceAttribute.Interior,  # Home Omit
-    "2": DeviceAttribute.HomeDelay,  # Entry
-    "3": DeviceAttribute.Entry1,  # Away Entry
-    "4": DeviceAttribute.TwentyFourHour,  # 24 Hour
-}
-_ATTRIBUTE_TO_PANEL = {value: key for key, value in _ATTRIBUTE_FROM_PANEL.items()}
-
-# Only these device types have a zone type; for the rest ATTR is a button function (or not applicable).
-_ZONE_TYPE_DEVICES = (DeviceType.DoorContact, DeviceType.PIR)
-
 # The order of the fields of the G and H commands.
 _EF_PANEL_SETTINGS = (
     "entry_time", "exit_time", "entry_sound", "exit_sound", "door_chime", "dc_open_close", "lcd_backlight",
@@ -196,12 +178,15 @@ class SerialPanel(BasePanel):
         pin: str,
         panel_type: PanelType,
         protocol_version: int = PROTOCOL_VERSION,
+        firmware_version: Optional[str] = None,
         log_event_callback: Optional[LogEventCallback] = None,
     ):
         super().__init__(logger, transport, backend_config)
         self._pin = pin
         self._type = panel_type
-        self._version = f"v{protocol_version}"
+        self._protocol_version = protocol_version
+        # What the web UI shows as the panel's version: the firmware's own version string (e.g. E8KBW17), not the protocol version.
+        self._version = firmware_version
         self._log_event_callback = log_event_callback
         self._setting_names = _EF_PANEL_SETTINGS if panel_type == PanelType.EF_PANEL else _HSA6400_SETTINGS
 
@@ -210,7 +195,6 @@ class SerialPanel(BasePanel):
         self.pin_rejected = False
 
         self._mode_change_timer: Optional[threading.Timer] = None
-        self._next_clock_set = 0.0
         self._special_state_context: object = None
         self._walk_test_notifier: Optional[Callable[[WalkNotification], None]] = None
         self._learned_device_notifier: Optional[Callable[[LearnedDevice], None]] = None
@@ -218,6 +202,10 @@ class SerialPanel(BasePanel):
         self._last_learn_code: Optional[str] = None
 
         transport.set_message_received(self._on_message_received)
+
+    @property
+    def address(self) -> Optional[str]:
+        return self.transport.port_name
 
     @property
     def max_device_name_length(self) -> int:
@@ -245,7 +233,7 @@ class SerialPanel(BasePanel):
         # Periodically send the version command to see if the panel is still there.
         for _ in range(2):
             reply = self.transport.send_command("V ?", "V", COMMAND_TIMEOUT_SECONDS)
-            if reply is not None and re.fullmatch(r"V [EH] \d+", reply):
+            if reply is not None and re.fullmatch(r"V [EH] \d+(?: \S+)?", reply):
                 return True
             if not getattr(self.transport, "is_open", True):
                 break
@@ -257,23 +245,10 @@ class SerialPanel(BasePanel):
             timer.cancel()
         super().close_connection()
 
-    def sync_clock_if_due(self) -> None:
-        # Sets the panel clock to this machine's local time on first call, then once every 24 hours.
-        if time.monotonic() < self._next_clock_set:
-            return
-
-        # The panel refuses while it is not idle/disarmed (and on 29 February), so try again soon.
-        retry_delay = CLOCK_RETRY_SECONDS
-        try:
-            if self.set_clock(datetime.datetime.now()):
-                retry_delay = CLOCK_SET_INTERVAL_SECONDS
-        finally:
-            self._next_clock_set = time.monotonic() + retry_delay
-
     def set_clock(self, now: datetime.datetime) -> bool:
         # The panel has no year and no seconds.
         if not self._succeeded(self._send(now.strftime("Z %H:%M %d/%m"), "Z"), "Z"):
-            self.log_warning(f"Failed to set the panel clock. Will try again in {CLOCK_RETRY_SECONDS // 60} minutes.")
+            self.log_warning("Failed to set the panel clock")
             return False
 
         self.log_info(f"Set the panel clock to {now:%H:%M %d/%m}")
@@ -284,7 +259,7 @@ class SerialPanel(BasePanel):
         if lines is None:
             return []
 
-        # The panel's clock is kept in step by sync_clock_if_due, so this machine's time is the best stand-in for it.
+        # The panel's clock is set after every disarm, so this machine's time is the best stand-in for it.
         now = datetime.datetime.now()
         entries = []
 
@@ -472,7 +447,7 @@ class SerialPanel(BasePanel):
     # Devices
 
     def set_device(
-        self, index: int, name: str, attribute: Optional[DeviceAttribute], bypass: Optional[bool], chime: Optional[bool]
+        self, index: int, name: str, attribute: Optional[int], bypass: Optional[bool], chime: Optional[bool]
     ) -> bool:
         device = next((d for d in self._devices if d.index == index), None)
         if device is None:
@@ -481,11 +456,12 @@ class SerialPanel(BasePanel):
 
         # Bypass and Chime do not exist on these panels.
         attribute_field = "-"
-        if attribute is not None and device.type in _ZONE_TYPE_DEVICES:
-            attribute_field = _ATTRIBUTE_TO_PANEL.get(attribute)
-            if attribute_field is None:
-                self.log_error(f"{attribute} has no equivalent on this panel")
+        if attribute is not None:
+            allowed = MODE_OPTION_VALUES[mode_options_collection(self._type, device.type)]
+            if attribute not in allowed and attribute != device.attribute:
+                self.log_error(f"{attribute} is not a valid mode for the {device.type.name} at index {index}")
                 return False
+            attribute_field = str(attribute)
 
         if not _valid_name(name, MAX_DEVICE_NAME_LENGTH):
             self.log_error(f"Device names are up to {MAX_DEVICE_NAME_LENGTH} characters of 0-9 A-Z a-z space \" & ' * + - . / :")
@@ -751,9 +727,12 @@ class SerialPanel(BasePanel):
             self._clear_alarm_screen()
 
     def _clear_alarm_screen(self) -> None:
-        # Always done on disarm so a stale ALARM! message never lingers on the panel.
+        # Clear any pending on-screen alarms. As they are reported by email this feature is now redundant.
         if not self._succeeded(self._send("C S", "C"), "C"):
             self.log_warning("Failed to clear the alarm screen")
+
+        # Just after disarm is a good time to update the clock. Just in case it has drifted...
+        self.set_clock(datetime.datetime.now())
 
     def _finish_mode_change(self, mode: PanelMode) -> None:
         timer, self._mode_change_timer = self._mode_change_timer, None
@@ -850,10 +829,7 @@ class SerialPanel(BasePanel):
                 continue
 
             device_type = _DEVICE_TYPES.get(int(match[3]), DeviceType.Unknown)
-            attribute = DeviceAttribute.Unset
-            if device_type in _ZONE_TYPE_DEVICES:
-                attribute = _ATTRIBUTE_FROM_PANEL.get(match[4], DeviceAttribute.Unset)
-
+            attribute = int(match[4]) if match[4].isdigit() else None
             devices.append(
                 Device(
                     index=int(match[1]),

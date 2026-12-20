@@ -71,6 +71,11 @@ class BasePanel(Panel):
         return self.transport.ip_address
 
     @property
+    def address(self) -> Optional[str]:
+        # Where the panel is: an IP address, or for panels without a network connection, their serial port.
+        return self.ip_address
+
+    @property
     def is_ready(self) -> bool:
         return self._alarm_data_loaded
 

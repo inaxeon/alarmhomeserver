@@ -106,7 +106,6 @@ class PanelManager:
 
         for alarm in serial_alarms:
             if alarm.ping():
-                alarm.sync_clock_if_due()
                 continue
 
             with self._lock:
@@ -136,9 +135,10 @@ class PanelManager:
             self._log_serial_connect_failure(identifier, f"Could not open serial port {settings.serial_port}: {ex}")
             return
 
-        # The handshake is a version query. It needs no PIN.
+        # The handshake is a version query. It needs no PIN. The reply is V PANEL PROTOCOL_VERSION FIRMWARE_VERSION; panels flashed
+        # before the firmware version was added to it reply without the last field.
         reply = transport.send_command("V ?", "V", 3)
-        match = re.fullmatch(r"V ([A-Z]) (\d+)", reply or "")
+        match = re.fullmatch(r"V ([A-Z]) (\d+)(?: (\S+))?", reply or "")
         if match is None:
             transport.stop()
             self._log_serial_connect_failure(identifier, f"No reply to version query on {settings.serial_port}")
@@ -159,6 +159,7 @@ class PanelManager:
             settings.pin,
             panel_type,
             int(match[2]),
+            match[3],
             self._on_tele_log_event,
         )
 
@@ -181,7 +182,6 @@ class PanelManager:
         logger.info(
             "Alarm '%s': Successfully initialised and ready (%s on %s)", identifier, panel_type.value, settings.serial_port
         )
-        alarm.sync_clock_if_due()
 
     def _log_serial_connect_failure(self, identifier: str, message: str) -> None:
         # Retried every minute so only the first failure is worth warning.

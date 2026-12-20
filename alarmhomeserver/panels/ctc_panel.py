@@ -68,7 +68,6 @@ from xml.sax.saxutils import escape as xml_escape
 from alarmhomeserver.interfaces import PanelTransport
 from alarmhomeserver.models.alarm import (
     Device,
-    DeviceAttribute,
     DeviceState,
     DeviceStatus,
     DeviceType,
@@ -342,23 +341,16 @@ class CtcPanel(BasePanel):
         return True
 
     def set_device(
-        self, index: int, name: str, attribute: Optional[DeviceAttribute], bypass: Optional[bool], chime: Optional[bool]
+        self, index: int, name: str, attribute: Optional[int], bypass: Optional[bool], chime: Optional[bool]
     ) -> bool:
         device = next((d for d in self._devices if d.index == index), None)
         if device is None:
             self.log_error(f"No device at index {index}")
             return False
 
-        value = None
-        if attribute is not None:
-            value = _map_to_xml_device_attribute(attribute)
-            if value is None:
-                self.log_error(f"{attribute} has no equivalent on this panel")
-                return False
-
         inner = f'<zone value="{index}"/><name value="{xml_escape(name)}"/>'
-        if value is not None:
-            inner += f'<attr value="{value}"/>'
+        if attribute is not None:
+            inner += f'<attr value="{attribute}"/>'
         if bypass is not None:
             inner += f'<bypass value="{1 if bypass else 0}"/>'
         if chime is not None:
@@ -380,7 +372,7 @@ class CtcPanel(BasePanel):
 
         if attribute is not None and saved.attribute != attribute:
             self.log_error(
-                f"Wrote attr={value} to index {index} for {attribute}, but the panel now reports "
+                f"Wrote attr={attribute} to index {index}, but the panel now reports "
                 f"{saved.attribute}. It was {device.attribute} before."
             )
             return False
@@ -867,7 +859,7 @@ class CtcPanel(BasePanel):
             device = Device(
                 index=index,
                 type=_parse_xml_device_type(type_node.get("value") if type_node is not None else None),
-                attribute=_map_xml_device_attribute(int(attribute_str)) if attribute_str and attribute_str.isdigit() else DeviceAttribute.Unset,
+                attribute=int(attribute_str) if attribute_str and attribute_str.isdigit() else None,
                 name=name_node.get("value") if name_node is not None else None,
                 radio_identifier=address_node.get("value") if address_node is not None else None,
                 bypass=(bypass_str == "1") if bypass_str is not None else (has_status1 and (status_value & 0x04) != 0),
@@ -1050,24 +1042,6 @@ def _map_xml_device_type(type_code: int) -> DeviceType:
         7: DeviceType.Keypad,
         33: DeviceType.PirCamera,  # Never seen one of these successfully pair to the CTC.
     }.get(type_code, DeviceType.Unknown)
-
-
-def _map_xml_device_attribute(value: int) -> DeviceAttribute:
-    return {
-        1: DeviceAttribute.Perimeter, # "Burglar"
-        2: DeviceAttribute.Interior,  # "Home Omit"
-        3: DeviceAttribute.HomeDelay, # "Home Access"
-        4: DeviceAttribute.Entry1,    # "Entry Zone"
-    }.get(value, DeviceAttribute.Unset)
-
-
-def _map_to_xml_device_attribute(attribute: DeviceAttribute) -> Optional[int]:
-    return {
-        DeviceAttribute.Perimeter: 1,
-        DeviceAttribute.Interior: 2,
-        DeviceAttribute.HomeDelay: 3,
-        DeviceAttribute.Entry1: 4,
-    }.get(attribute)
 
 
 def _utc_now():

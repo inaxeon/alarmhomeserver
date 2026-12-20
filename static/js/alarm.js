@@ -67,12 +67,7 @@ async function loadSummary() {
 
     currentMode = alarm.mode;
     currentType = alarm.type;
-    isPollingAlarm = !!alarm.isPollingAlarm;
-    shouldAutoRefreshOpenDcs = !!alarm.shouldAutoRefreshOpenDcs;
-    canViewMedia = !!alarm.canViewMedia;
-    canControlDevices = !!alarm.canControlDevices;
-    canViewHistory = !!alarm.canViewHistory;
-    applyAlarmCapabilities(alarm);
+    applyAlarmCapabilities(alarm.capabilities);
     updateModeButtons();
     updatePairingGate();
     updateWalkTestGate();
@@ -136,16 +131,22 @@ function updateWalkTestGate() {
         navLink.classList.toggle('disabled', currentMode !== 'Disarm');
 }
 
-// What this alarm type can and can't do, from the same summary the rest of the page is built from.
+// What this alarm type can and can't do, from the capabilities of the same summary the rest of the page is built from.
 // Sets the flags, then hides whatever doesn't apply to the static parts of the page.
-function applyAlarmCapabilities(alarm) {
-    canConfigureUserCid = !!alarm.canConfigureUserCid;
-    canBypass = !!alarm.canBypass;
-    canTrackDcStates = !!alarm.canTrackDcStates;
-    haveLiveEvents = !!alarm.haveLiveEvents;
-    isTelePanel = !!alarm.isTelePanel;
-    haveSoundLevels = !!alarm.haveSoundLevels;
-    haveComfortLed = !!alarm.haveComfortLed;
+function applyAlarmCapabilities(capabilities) {
+    maxDeviceNameLength = capabilities.maxDeviceNameLength;
+    isPollingAlarm = !!capabilities.isPollingAlarm;
+    shouldAutoRefreshOpenDcs = !!capabilities.shouldAutoRefreshOpenDcs;
+    canViewMedia = !!capabilities.canViewMedia;
+    canControlDevices = !!capabilities.canControlDevices;
+    canViewHistory = !!capabilities.canViewHistory;
+    canConfigureUserCid = !!capabilities.canConfigureUserCid;
+    canBypass = !!capabilities.canBypass;
+    canTrackDcStates = !!capabilities.canTrackDcStates;
+    haveLiveEvents = !!capabilities.haveLiveEvents;
+    isTelePanel = !!capabilities.isTelePanel;
+    haveSoundLevels = !!capabilities.haveSoundLevels;
+    haveComfortLed = !!capabilities.haveComfortLed;
 
     $('#cidHeader').hidden = !canConfigureUserCid;
     $('#newLatchField').hidden = !canConfigureUserCid;
@@ -161,7 +162,7 @@ function applyAlarmCapabilities(alarm) {
     $('#comfortLedSendField').hidden = !haveComfortLed;
 
     $('#identifierLabel').textContent = isTelePanel ? 'Port' : 'MAC';
-    $('#ipAddressField').hidden = isTelePanel;
+    $('#addressField').hidden = isTelePanel;
 }
 
 // Hidden entirely rather than just disabled: the backend already knows definitively whether
@@ -386,28 +387,28 @@ async function loadDevices() {
 
 let editingIndex = null;
 
-// Only these types are armed against an index attribute; the rest have no meaningful mode.
-const MODE_DEVICE_TYPES = ['DoorContact', 'PIR', 'PirCamera'];
-
-// Friendly names for the subset of attributes worth offering, keyed by the panel's own value.
-const DEVICE_MODES = {
-    Perimeter: 'Burglar',
-    Entry1: 'Entry',
-    Interior: 'Home Omit',
-    HomeDelay: 'Home Access'
+const MODE_OPTIONS = {
+    1: [[1, 'Burglar'], [8, 'Entry'], [2, 'Home Omit'], [5, 'Home Access']],             // ML PIR/door contact/PIR camera
+    2: [[1, 'Burglar'], [4, 'Entry'], [2, 'Home Omit'], [6, 'Home Access']],             // CTC PIR/door contact
+    3: [[12, 'Medical/Emergency'], [15, 'Silent Panic'], [16, 'Personal Attack'], [17, 'Trigger Scene'], [20, 'Door Unlock']], // ML key fob
+    4: [[0, 'Personal Attack'], [1, 'Medical Emergency'], [2, 'Door Unlock'], [3, 'Duress']],  // EF-PANEL key fob/keypad
+    5: [[0, 'Personal Attack'], [1, 'Medical Emergency'], [2, 'Fire'], [3, 'Door Unlock']],    // HSA6400 key fob/keypad
+    6: [[0, 'Burglar'], [3, 'Entry'], [1, 'Home Omit'], [2, 'Home Access']]              // HSA6400/EF-PANEL PIR/door contact
 };
 
-function fillModes(current) {
-    const modes = { ...DEVICE_MODES };
+function fillModes(collection, current) {
+    const modes = [...(MODE_OPTIONS[collection] ?? [])];
 
-    // Keep whatever the device is actually set to selectable, even when it is outside the four
-    // offered, so saving cannot silently change it.
-    if (current && !modes[current])
-        modes[current] = current;
+    // Keep whatever the device is actually set to selectable, even when it is outside those offered,
+    // so saving cannot silently change it. An empty value means "leave as is".
+    if (current == null)
+        modes.unshift(['', 'Unknown']);
+    else if (!modes.some(([value]) => value === current))
+        modes.push([current, `Other (${current})`]);
 
-    $('#deviceMode').innerHTML = Object.entries(modes)
+    $('#deviceMode').innerHTML = modes
         .map(([value, label]) =>
-            `<option value="${escapeHtml(value)}"${value === current ? ' selected' : ''}>${escapeHtml(label)}</option>`)
+            `<option value="${value}"${value === current ? ' selected' : ''}>${escapeHtml(label)}</option>`)
         .join('');
 }
 
@@ -429,8 +430,8 @@ async function loadDevice(index) {
     $('#deviceName').value = device.name;
     $('#deviceName').maxLength = maxDeviceNameLength;
 
-    $('#deviceModeField').hidden = !MODE_DEVICE_TYPES.includes(device.type);
-    fillModes(device.attribute);
+    $('#deviceModeField').hidden = !device.modeOptionsCollection;
+    fillModes(device.modeOptionsCollection, device.attribute);
 
     $('#deviceBypass').checked = !!device.bypass;
 }
@@ -442,8 +443,8 @@ $('#saveDevice').onclick = (e) => guard(e.target, async () => {
     if (canBypass)
         body.bypass = $('#deviceBypass').checked;
 
-    if (!$('#deviceModeField').hidden)
-        body.attribute = $('#deviceMode').value;
+    if (!$('#deviceModeField').hidden && $('#deviceMode').value !== '')
+        body.attribute = Number($('#deviceMode').value);
 
     await Api.post(`/panel/${encodeURIComponent(id)}/devices/${editingIndex}`, body);
     toast('Device saved');
@@ -927,12 +928,8 @@ async function loadInfo() {
     $('#version').textContent = alarm.version ?? '-';
     $('#lastUser').textContent = alarm.lastModeChangeUser || '-';
 
-    const ipAddress = $('#ipAddress');
-
     // The panel has its own web admin on port 80.
-    ipAddress.innerHTML = alarm.ipAddress
-        ? `<a href="http://${escapeHtml(alarm.ipAddress)}/" target="_blank" rel="noopener">${escapeHtml(alarm.ipAddress)}</a>`
-        : '-';
+    $('#address').innerHTML = addressHtml(alarm.address);
 }
 
 // --- System config --------------------------------------------------------
@@ -1167,13 +1164,7 @@ async function init() {
         // Set from the same summary loadSummary uses, so the nav is right before the first
         // activation and doesn't need a dedicated fetch just for this.
         if (chosen) {
-            maxDeviceNameLength = chosen.maxDeviceNameLength;
-            isPollingAlarm = !!chosen.isPollingAlarm;
-            shouldAutoRefreshOpenDcs = !!chosen.shouldAutoRefreshOpenDcs;
-            canViewMedia = !!chosen.canViewMedia;
-            canControlDevices = !!chosen.canControlDevices;
-            canViewHistory = !!chosen.canViewHistory;
-            applyAlarmCapabilities(chosen);
+            applyAlarmCapabilities(chosen.capabilities);
             updateControlGate();
             updateHistoryGate();
             updateMediaGate();

@@ -22,7 +22,7 @@
                         <th style="width:150px">Name</th>
                         <th style="width:130px">Type</th>
                         <th>Version</th>
-                        <th style="width:140px">IP address</th>
+                        <th style="width:140px">Address</th>
                         <th style="width:140px">Mode</th>
                     </tr>
                 </thead>
@@ -65,7 +65,7 @@
                             <td data-label="Name"><strong>${escapeHtml(a.friendlyName || a.identifier)}</strong></td>
                             <td data-label="Type">${escapeHtml(a.type)}</td>
                             <td data-label="Version" class="muted">${escapeHtml(a.version ?? '-')}</td>
-                            <td data-label="IP address" class="muted">${escapeHtml(a.ipAddress ?? '-')}</td>
+                            <td data-label="Address" class="muted">${addressHtml(a.address)}</td>
                             <td data-label="Mode"><span class="${modeClass(a.mode)}">${escapeHtml(modeLabel(a.mode))}</span></td>
                         </tr>`).join('');
 

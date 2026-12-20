@@ -32,12 +32,12 @@ from pydantic.alias_generators import to_camel
 
 from alarmhomeserver.models.alarm import (
     Device,
-    DeviceAttribute,
     DeviceState,
     DeviceType,
     PanelMode,
     PanelType,
     SirenSetting,
+    mode_options_collection,
 )
 from alarmhomeserver.models.history_descriptions import HistoryEventType
 
@@ -62,14 +62,8 @@ class ApiModel(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
 
 
-class AlarmSummaryDto(ApiModel):
-    identifier: str
-    friendly_name: Optional[str] = None
-    version: Optional[str] = None
-    ip_address: Optional[str] = None
-    mode: _by_name_enum(PanelMode)
-    type: PanelType
-    last_mode_change_user: int
+class AlarmCapabilitiesDto(ApiModel):
+    # What this alarm type can and can't do. The frontend shows/hides things based on these.
     max_device_name_length: int
     # Whether this panel talks over the HTTP polling transport (CTC_Polling), where a live query
     # can take a while - the frontend uses this to avoid auto-loading slow panes.
@@ -98,6 +92,17 @@ class AlarmSummaryDto(ApiModel):
     have_comfort_led: bool
 
 
+class AlarmSummaryDto(ApiModel):
+    identifier: str
+    friendly_name: Optional[str] = None
+    version: Optional[str] = None
+    address: Optional[str] = None
+    mode: _by_name_enum(PanelMode)
+    type: PanelType
+    last_mode_change_user: int
+    capabilities: AlarmCapabilitiesDto
+
+
 class SavedMediaDto(ApiModel):
     file_name: str
     taken_at: Optional[datetime.datetime] = None
@@ -124,18 +129,20 @@ class DeviceDto(ApiModel):
     index: int
     name: Optional[str] = None
     type: _by_name_enum(DeviceType)
-    attribute: _by_name_enum(DeviceAttribute)
+    attribute: Optional[int] = None
+    mode_options_collection: int = 0
     radio_identifier: Optional[str] = None
     bypass: bool = False
     last_activity: Optional[datetime.datetime] = None
 
     @staticmethod
-    def from_device(d: Device) -> "DeviceDto":
+    def from_device(d: Device, panel_type: PanelType) -> "DeviceDto":
         return DeviceDto(
             index=d.index,
             name=d.name,
             type=d.type,
             attribute=d.attribute,
+            mode_options_collection=int(mode_options_collection(panel_type, d.type)),
             radio_identifier=d.radio_identifier,
             bypass=d.bypass,
             last_activity=d.last_activity,
@@ -235,7 +242,7 @@ class AddLearnedDeviceRequest(ApiModel):
 
 class SetDeviceRequest(ApiModel):
     name: str
-    attribute: Optional[_by_name_enum(DeviceAttribute)] = None
+    attribute: Optional[int] = None
     bypass: Optional[bool] = None
 
 

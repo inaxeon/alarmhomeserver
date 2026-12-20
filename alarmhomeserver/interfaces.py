@@ -30,7 +30,6 @@ from typing import Callable, Optional, Protocol
 
 from alarmhomeserver.models.alarm import (
     Device,
-    DeviceAttribute,
     DeviceState,
     LearnedDevice,
     PanelBackendConfig,
@@ -69,6 +68,7 @@ class Panel(abc.ABC):
     mode: PanelMode
     type: PanelType
     ip_address: Optional[str]
+    address: Optional[str]
     is_ready: bool
     devices: list[Device]
     device_states: list[DeviceState]
@@ -127,7 +127,7 @@ class Panel(abc.ABC):
 
     @abc.abstractmethod
     def set_device(
-        self, index: int, name: str, attribute: Optional[DeviceAttribute], bypass: Optional[bool], chime: Optional[bool]
+        self, index: int, name: str, attribute: Optional[int], bypass: Optional[bool], chime: Optional[bool]
     ) -> bool:
         ...
 

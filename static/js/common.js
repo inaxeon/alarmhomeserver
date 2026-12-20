@@ -97,6 +97,18 @@ function escapeHtml(value) {
     })[c]);
 }
 
+// An alarm's address is an IPv4 address, or a serial port (i.e. COM15) for alarms with no network connection.
+// An IP address links to the alarm's own web admin on port 80. Anything else is shown as text.
+function addressHtml(address) {
+    if (!address)
+        return '-';
+
+    if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(address))
+        return escapeHtml(address);
+
+    return `<a href="http://${escapeHtml(address)}/" target="_blank" rel="noopener">${escapeHtml(address)}</a>`;
+}
+
 function formatAge(seconds) {
     if (seconds < 0) return 'in the future';
 

@@ -33,6 +33,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, StreamingResponse
 
 from alarmhomeserver.models.alarm import (
+    MODE_OPTION_VALUES,
     TELE_PANEL_TYPES,
     DeviceStatus,
     DeviceType,
@@ -41,10 +42,12 @@ from alarmhomeserver.models.alarm import (
     PanelMode,
     PanelType,
     WalkNotification,
+    mode_options_collection,
 )
 from alarmhomeserver.models.history_descriptions import HistoryEventType, history_description, history_preposition
 from alarmhomeserver.models.api_models import (
     AddLearnedDeviceRequest,
+    AlarmCapabilitiesDto,
     AlarmSummaryDto,
     AlarmUserDto,
     DeviceDto,
@@ -99,24 +102,26 @@ def _to_summary(alarm) -> AlarmSummaryDto:
         identifier=alarm.identifier,
         friendly_name=alarm.backend_config.friendly_name if alarm.backend_config else None,
         version=alarm.version,
-        ip_address=alarm.ip_address,
+        address=alarm.address,
         mode=alarm.mode,
         type=alarm.type,
         last_mode_change_user=alarm.last_mode_change_user,
-        max_device_name_length=alarm.max_device_name_length,
-        is_polling_alarm=alarm.type == PanelType.CTC_Polling,
-        should_auto_refresh_open_dcs=alarm.type not in (PanelType.CTC_Polling, PanelType.CTC_XMPP),
-        can_view_media=bool(alarm.backend_config and alarm.backend_config.media_save_path),
-        can_control_devices=any(d.type in (DeviceType.PowerSwitch, DeviceType.PirCamera) for d in alarm.devices),
-        can_view_history=alarm.type == PanelType.ML_yaukoz or is_tele_panel,
-        can_configure_user_cid=not is_tele_panel,
-        can_bypass=not is_tele_panel,
-        can_track_dc_states=alarm.type != PanelType.HSA6400,
-        have_live_events=is_tele_panel,
-        is_tele_panel=is_tele_panel,
-        # Only ML panels have sound levels. CTC and serial panels are just on/off.
-        have_sound_levels=alarm.type == PanelType.ML_yaukoz,
-        have_comfort_led=alarm.type != PanelType.HSA6400,
+        capabilities=AlarmCapabilitiesDto(
+            max_device_name_length=alarm.max_device_name_length,
+            is_polling_alarm=alarm.type == PanelType.CTC_Polling,
+            should_auto_refresh_open_dcs=alarm.type not in (PanelType.CTC_Polling, PanelType.CTC_XMPP),
+            can_view_media=bool(alarm.backend_config and alarm.backend_config.media_save_path),
+            can_control_devices=any(d.type in (DeviceType.PowerSwitch, DeviceType.PirCamera) for d in alarm.devices),
+            can_view_history=alarm.type == PanelType.ML_yaukoz or is_tele_panel,
+            can_configure_user_cid=not is_tele_panel,
+            can_bypass=not is_tele_panel,
+            can_track_dc_states=alarm.type != PanelType.HSA6400,
+            have_live_events=is_tele_panel,
+            is_tele_panel=is_tele_panel,
+            # Only ML panels have sound levels. CTC and serial panels are just on/off.
+            have_sound_levels=alarm.type == PanelType.ML_yaukoz,
+            have_comfort_led=alarm.type != PanelType.HSA6400,
+        ),
     )
 
 
@@ -174,7 +179,7 @@ def get_history(identifier: str, request: Request):
 def get_devices(identifier: str, request: Request):
     alarm = _get_panel_or_404(request, identifier)
     return DevicesDto(
-        devices=[DeviceDto.from_device(d) for d in alarm.devices],
+        devices=[DeviceDto.from_device(d, alarm.type) for d in alarm.devices],
         states=[DeviceStateDto.from_state(s) for s in alarm.device_states],
     )
 
@@ -208,6 +213,11 @@ def set_device(identifier: str, index: int, body: SetDeviceRequest, request: Req
         raise HTTPException(status_code=400, detail="A name is required")
     if len(body.name) > alarm.max_device_name_length:
         raise HTTPException(status_code=400, detail=f"This alarm accepts device names of up to {alarm.max_device_name_length} characters")
+    device = next((d for d in alarm.devices if d.index == index), None)
+    if body.attribute is not None and device is not None:
+        allowed = MODE_OPTION_VALUES[mode_options_collection(alarm.type, device.type)]
+        if body.attribute not in allowed and body.attribute != device.attribute:
+            raise HTTPException(status_code=400, detail=f"{body.attribute} is not a valid mode for this device")
     if not alarm.set_device(index, body.name, body.attribute, body.bypass, None):
         raise HTTPException(status_code=500, detail="Device update failed")
     return {}
