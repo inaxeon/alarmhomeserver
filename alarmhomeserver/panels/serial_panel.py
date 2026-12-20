@@ -6,11 +6,8 @@ Matthew Millman (inaxeon@hotmail.com)
 --------------------------------------------------------------------------------
 serial_panel.py:
 
-Interface for Yale HSA6400 and EF-PANEL. Both require a firmware patch before
+Interface for CTC-1160 and CTC-8000. Both require a firmware patch before
 this can be used. Details TBC.
-
-TODO:
-- Door contact state startup check
 
 Significant differences to other panel types:
 
@@ -68,6 +65,13 @@ COMMAND_TIMEOUT_SECONDS = 5.0
 USER_SLOTS = 4
 MAX_USER_NAME_LENGTH = 10
 MAX_DEVICE_NAME_LENGTH = 11
+
+# The type of panel is discovered by the version command (V PROTOCOL_VERSION FIRMWARE_VERSION).
+_FIRMWARE_PANEL_TYPES = {"E8K": PanelType.CTC_8000, "E1160": PanelType.CTC_1160}
+
+
+def serial_panel_type(firmware_version: str) -> Optional[PanelType]:
+    return next((t for prefix, t in _FIRMWARE_PANEL_TYPES.items() if firmware_version.startswith(prefix)), None)
 
 # There is no RSSI in the serial protocol so walk test always reports full strength.
 MAX_SIGNAL_STRENGTH = 10
@@ -188,7 +192,7 @@ class SerialPanel(BasePanel):
         # What the web UI shows as the panel's version: the firmware's own version string (e.g. E8KBW17), not the protocol version.
         self._version = firmware_version
         self._log_event_callback = log_event_callback
-        self._setting_names = _EF_PANEL_SETTINGS if panel_type == PanelType.EF_PANEL else _HSA6400_SETTINGS
+        self._setting_names = _EF_PANEL_SETTINGS if panel_type == PanelType.CTC_8000 else _HSA6400_SETTINGS
 
         # Set when the panel replied '* ERROR' to a command which cannot fail: almost certainly the PIN is wrong.
         # Retrying would risk triggering the panel's lockout, so the manager must not.
@@ -233,7 +237,7 @@ class SerialPanel(BasePanel):
         # Periodically send the version command to see if the panel is still there.
         for _ in range(2):
             reply = self.transport.send_command("V ?", "V", COMMAND_TIMEOUT_SECONDS)
-            if reply is not None and re.fullmatch(r"V [EH] \d+(?: \S+)?", reply):
+            if reply is not None and re.fullmatch(r"V \d+ \S+", reply):
                 return True
             if not getattr(self.transport, "is_open", True):
                 break
@@ -318,7 +322,7 @@ class SerialPanel(BasePanel):
         devices = self._query_list("S ?", "S")
         if devices is None:
             return False
-        self._handle_devices(devices)
+        self._handle_devices(devices, startup=True)
 
         users = self._query_list("U ?", "U")
         if users is None:
@@ -628,7 +632,7 @@ class SerialPanel(BasePanel):
         if code is None:
             raise ValueError(f"Unsupported siren setting: {setting}")
 
-        if setting == SirenSetting.ComfortLed and self._type == PanelType.HSA6400:
+        if setting == SirenSetting.ComfortLed and self._type == PanelType.CTC_1160:
             self.log_error("This alarm's siren does not support a comfort LED")
             return False
 
@@ -763,15 +767,24 @@ class SerialPanel(BasePanel):
             state = DeviceState(device=device)
             self._device_states.append(state)
 
-        # EF-PANEL contacts report open (1) and closed (0). HSA6400 contacts only report opening.
+        # CTC-8000 contacts report open (1) and closed (0). CTC-1160 contacts only report opening.
+        self._set_contact_open(state, match[2] != "0")
+
+    @staticmethod
+    def _set_contact_open(state: DeviceState, is_open: bool) -> None:
         was_open = bool(state.status & DeviceStatus.Open)
-        is_open = match[2] != "0"
         if is_open:
             state.status |= DeviceStatus.Open
         else:
             state.status &= ~DeviceStatus.Open
         if is_open != was_open or state.status_last_changed is None:
             state.status_last_changed = datetime.datetime.now()
+
+    @staticmethod
+    def _status_byte_is_open(status: str) -> bool:
+        # The last raw status byte of a door contact: bit 4 set and bit 3 clear is open.
+        value = int(status, 16)
+        return bool(value & 0x10) and not value & 0x08
 
     def _handle_walk_event(self, line: str) -> None:
         match = re.fullmatch(r"J (\d+)", line)
@@ -820,8 +833,9 @@ class SerialPanel(BasePanel):
         self._users = users
         self.log_info(f"{len(users)} User(s) loaded")
 
-    def _handle_devices(self, lines: list[str]) -> None:
+    def _handle_devices(self, lines: list[str], startup: bool = False) -> None:
         devices = []
+        statuses: dict[int, str] = {}
         for line in lines:
             match = _DEVICE_LINE.fullmatch(line)
             if match is None:
@@ -830,6 +844,7 @@ class SerialPanel(BasePanel):
 
             device_type = _DEVICE_TYPES.get(int(match[3]), DeviceType.Unknown)
             attribute = int(match[4]) if match[4].isdigit() else None
+            statuses[int(match[1])] = match[5]
             devices.append(
                 Device(
                     index=int(match[1]),
@@ -858,7 +873,29 @@ class SerialPanel(BasePanel):
                 kept.append(state)
         self._device_states = kept
 
+        if startup and self._type == PanelType.CTC_8000:
+            self._check_open_contacts(devices, statuses)
+
         self.log_info(f"{len(devices)} Device(s) loaded")
+
+    def _check_open_contacts(self, devices: list[Device], statuses: dict[int, str]) -> None:
+        for device in devices:
+            if device.type != DeviceType.DoorContact:
+                continue
+
+            is_open = self._status_byte_is_open(statuses[device.index])
+            state = next((s for s in self._device_states if s.device and s.device.index == device.index), None)
+            if state is None:
+                state = DeviceState(device=device)
+                if is_open:
+                    state.status_last_changed = datetime.datetime.now()
+                self._device_states.append(state)
+            if is_open != bool(state.status & DeviceStatus.Open):
+                self._set_contact_open(state, is_open)
+
+        open_doors = [s.device.name for s in self._device_states if s.device and s.status & DeviceStatus.Open]
+        if open_doors:
+            self.log_info(f"Open door contact(s): {', '.join(open_doors)}")
 
     def _handle_settings(self, line: str) -> bool:
         parts = line.split()

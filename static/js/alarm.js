@@ -391,9 +391,9 @@ const MODE_OPTIONS = {
     1: [[1, 'Burglar'], [8, 'Entry'], [2, 'Home Omit'], [5, 'Home Access']],             // ML PIR/door contact/PIR camera
     2: [[1, 'Burglar'], [4, 'Entry'], [2, 'Home Omit'], [6, 'Home Access']],             // CTC PIR/door contact
     3: [[12, 'Medical/Emergency'], [15, 'Silent Panic'], [16, 'Personal Attack'], [17, 'Trigger Scene'], [20, 'Door Unlock']], // ML key fob
-    4: [[0, 'Personal Attack'], [1, 'Medical Emergency'], [2, 'Door Unlock'], [3, 'Duress']],  // EF-PANEL key fob/keypad
-    5: [[0, 'Personal Attack'], [1, 'Medical Emergency'], [2, 'Fire'], [3, 'Door Unlock']],    // HSA6400 key fob/keypad
-    6: [[0, 'Burglar'], [3, 'Entry'], [1, 'Home Omit'], [2, 'Home Access']]              // HSA6400/EF-PANEL PIR/door contact
+    4: [[0, 'Personal Attack'], [1, 'Medical Emergency'], [2, 'Door Unlock'], [3, 'Duress']],  // CTC-8000 key fob/keypad
+    5: [[0, 'Personal Attack'], [1, 'Medical Emergency'], [2, 'Fire'], [3, 'Door Unlock']],    // CTC-1160 key fob/keypad
+    6: [[0, 'Burglar'], [3, 'Entry'], [1, 'Home Omit'], [2, 'Home Access']]              // CTC-1160/CTC-8000 PIR/door contact
 };
 
 function fillModes(collection, current) {

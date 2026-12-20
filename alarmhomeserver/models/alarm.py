@@ -69,11 +69,11 @@ class PanelType(enum.Enum):
     ML_yaukoz = "ML_yaukoz"
     CTC_XMPP = "CTC_XMPP"
     CTC_Polling = "CTC_Polling"
-    HSA6400 = "HSA6400"
-    EF_PANEL = "EF_PANEL"
+    CTC_1160 = "CTC_1160"
+    CTC_8000 = "CTC_8000"
 
 
-TELE_PANEL_TYPES = (PanelType.HSA6400, PanelType.EF_PANEL)
+TELE_PANEL_TYPES = (PanelType.CTC_1160, PanelType.CTC_8000)
 
 
 class DeviceType(enum.IntEnum):
@@ -100,7 +100,7 @@ class ModeOptionsCollection(enum.IntEnum):
     MlKeyFobs = 3
     EfPanelFobsAndKeypads = 4
     Hsa6400FobsAndKeypads = 5
-    TeleZoneDevices = 6  # PIR and door contact on HSA6400/EF-PANEL
+    TeleZoneDevices = 6  # PIR and door contact on CTC-1160/CTC-8000
 
 
 # The values (and so the only ones accepted) in each collection.
@@ -132,7 +132,7 @@ def mode_options_collection(panel_type: PanelType, device_type: DeviceType) -> M
         if device_type in (DeviceType.KeyFob, DeviceType.Keypad):
             return (
                 ModeOptionsCollection.EfPanelFobsAndKeypads
-                if panel_type == PanelType.EF_PANEL
+                if panel_type == PanelType.CTC_8000
                 else ModeOptionsCollection.Hsa6400FobsAndKeypads
             )
 

@@ -34,11 +34,11 @@ import serial
 
 from alarmhomeserver.config import Config, PanelSettings
 from alarmhomeserver.interfaces import Panel
-from alarmhomeserver.models.alarm import PanelBackendConfig, PanelType
+from alarmhomeserver.models.alarm import PanelBackendConfig
 from alarmhomeserver.panels.base_panel import BasePanel
 from alarmhomeserver.panels.ctc_panel import CtcPanel
 from alarmhomeserver.panels.ml_panel import MlPanel
-from alarmhomeserver.panels.serial_panel import PROTOCOL_VERSION, SerialPanel
+from alarmhomeserver.panels.serial_panel import PROTOCOL_VERSION, SerialPanel, serial_panel_type
 from alarmhomeserver.tls import build_server_ssl_context
 from alarmhomeserver.transports.http_polling_transport import HttpPollingTransport
 from alarmhomeserver.transports.serial_transport import SerialTransport
@@ -48,7 +48,6 @@ from alarmhomeserver.transports.xmpp_transport import XmppTransport
 logger = logging.getLogger(__name__)
 
 SERIAL_POLL_INTERVAL_SECONDS = 60
-_SERIAL_PANEL_TYPES = {"E": PanelType.EF_PANEL, "H": PanelType.HSA6400}
 
 
 class PanelManager:
@@ -135,17 +134,18 @@ class PanelManager:
             self._log_serial_connect_failure(identifier, f"Could not open serial port {settings.serial_port}: {ex}")
             return
 
-        # The handshake is a version query. It needs no PIN. The reply is V PANEL PROTOCOL_VERSION FIRMWARE_VERSION; panels flashed
-        # before the firmware version was added to it reply without the last field.
+        # The handshake is a version query. It needs no PIN. The reply is V PROTOCOL_VERSION FIRMWARE_VERSION and the type of panel is
+        # told by the start of the firmware version.
         reply = transport.send_command("V ?", "V", 3)
-        match = re.fullmatch(r"V ([A-Z]) (\d+)(?: (\S+))?", reply or "")
+        match = re.fullmatch(r"V (\d+) (\S+)", reply or "")
         if match is None:
             transport.stop()
             self._log_serial_connect_failure(identifier, f"No reply to version query on {settings.serial_port}")
             return
 
-        panel_type = _SERIAL_PANEL_TYPES.get(match[1])
-        if panel_type is None or int(match[2]) != PROTOCOL_VERSION:
+        protocol_version, firmware_version = int(match[1]), match[2]
+        panel_type = serial_panel_type(firmware_version)
+        if panel_type is None or protocol_version != PROTOCOL_VERSION:
             transport.stop()
             self._log_serial_connect_failure(
                 identifier, f"Unsupported panel type/protocol version on {settings.serial_port}: {reply}"
@@ -158,8 +158,8 @@ class PanelManager:
             self._parse_backend_config(identifier),
             settings.pin,
             panel_type,
-            int(match[2]),
-            match[3],
+            protocol_version,
+            firmware_version,
             self._on_tele_log_event,
         )
 

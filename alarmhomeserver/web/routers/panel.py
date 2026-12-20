@@ -115,12 +115,12 @@ def _to_summary(alarm) -> AlarmSummaryDto:
             can_view_history=alarm.type == PanelType.ML_yaukoz or is_tele_panel,
             can_configure_user_cid=not is_tele_panel,
             can_bypass=not is_tele_panel,
-            can_track_dc_states=alarm.type != PanelType.HSA6400,
+            can_track_dc_states=alarm.type != PanelType.CTC_1160,
             have_live_events=is_tele_panel,
             is_tele_panel=is_tele_panel,
             # Only ML panels have sound levels. CTC and serial panels are just on/off.
             have_sound_levels=alarm.type == PanelType.ML_yaukoz,
-            have_comfort_led=alarm.type != PanelType.HSA6400,
+            have_comfort_led=alarm.type != PanelType.CTC_1160,
         ),
     )
 
