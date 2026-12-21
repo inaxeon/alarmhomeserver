@@ -31,6 +31,7 @@ import uvicorn
 
 from alarmhomeserver.config import Config
 from alarmhomeserver.logging_setup import configure_logging
+from alarmhomeserver.plugins import PluginHost
 from alarmhomeserver.services.cid_service import CidService
 from alarmhomeserver.services.email_service import EmailService
 from alarmhomeserver.services.media_service import MediaService
@@ -51,7 +52,8 @@ async def async_main(config_path: str) -> None:
     panel_finder = PanelFinder()
     email_service = EmailService(settings)
     media_service = MediaService(panel_manager, email_service)
-    cid_service = CidService(settings, panel_manager, email_service)
+    plugin_host = PluginHost(settings, panel_manager, email_service)
+    cid_service = CidService(settings, panel_manager, email_service, plugin_host)
 
     app = create_app(settings, panel_manager, panel_finder, media_service)
 
@@ -59,6 +61,7 @@ async def async_main(config_path: str) -> None:
     await cid_service.start()
     await panel_manager.start()
     await panel_finder.start()
+    await plugin_host.start()
 
     endpoints = _build_uvicorn_servers(app, settings)
 
@@ -100,6 +103,7 @@ async def async_main(config_path: str) -> None:
         server.should_exit = True
     await asyncio.gather(*server_tasks, return_exceptions=True)
 
+    await plugin_host.stop()
     await cid_service.stop()
     await panel_finder.stop()
     await panel_manager.stop()

@@ -46,6 +46,7 @@ from alarmhomeserver.config import Config
 from alarmhomeserver.interfaces import Panel
 from alarmhomeserver.models.alarm import TELE_PANEL_TYPES, Device, DeviceType, PanelType, PanelUser
 from alarmhomeserver.models.cid_descriptions import CidMessage, EventType, EventTypeHelper
+from alarmhomeserver.plugins import NotifyEvent, PluginHost
 from alarmhomeserver.services.email_service import EmailService
 from alarmhomeserver.services.panel_manager import PanelManager
 
@@ -53,10 +54,17 @@ logger = logging.getLogger(__name__)
 
 
 class CidService:
-    def __init__(self, app_settings: Config, panel_manager: PanelManager, email_service: EmailService):
+    def __init__(
+        self,
+        app_settings: Config,
+        panel_manager: PanelManager,
+        email_service: EmailService,
+        plugin_host: Optional[PluginHost] = None,
+    ):
         self._app_settings = app_settings
         self._panel_manager = panel_manager
         self._email_service = email_service
+        self._plugin_host = plugin_host
         self._server: Optional[asyncio.base_events.Server] = None
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._last_event = ""
@@ -291,8 +299,22 @@ class CidService:
 
         if subject != self._last_event:
             logger.info("Sending email to all...")
-            await self._email_service.send_email(panel, subject, body)
+            email_ok = await self._email_service.send_email(panel, subject, body)
             logger.info("Emails sent.")
+
+            # The below event is intended for a call into an optional plugin to send messages via SMS.
+            # The plugin is not included in the public version of this project. Write your own :)
+            if self._plugin_host is not None:
+                self._plugin_host.dispatch_alarm_event(
+                    NotifyEvent(
+                        panel=panel,
+                        subject=subject,
+                        event_type=event_type,
+                        email_ok=email_ok,
+                        recorded_at=datetime.datetime.now(),
+                        original=original,
+                    )
+                )
         else:
             logger.warning("Skipping duplicate event: %s", subject)
 

@@ -876,7 +876,7 @@ class CtcPanel(BasePanel):
                         device=device,
                         status=status,
                         status_last_changed=(
-                            (previous.status_last_changed if was_open else _utc_now())
+                            (previous.status_last_changed if was_open else _local_now())
                             if status & DeviceStatus.Open
                             else None
                         ),
@@ -1048,3 +1048,9 @@ def _utc_now():
     import datetime
 
     return datetime.datetime.utcnow()
+
+
+def _local_now():
+    import datetime
+
+    return datetime.datetime.now()

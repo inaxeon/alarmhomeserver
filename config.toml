@@ -45,6 +45,10 @@ log_xmpp_streams = false
 log_xml_polling = false
 log_serial = false
 
+# Optional plugins: separately installed Python modules which add behaviour. See docs/plugins.md.
+# Each plugin's own settings go in a [plugin.<module name>] table.
+# plugins = ["my_plugin"]
+
 # Configuration block for a specific panel.
 # Once the alarm connects the server will use these settings.
 # If an alarm connects which isn't configured in this file sensible defaults are used instead.

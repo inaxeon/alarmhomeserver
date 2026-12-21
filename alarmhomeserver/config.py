@@ -27,7 +27,19 @@ import dataclasses
 import re
 import tomllib
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
+
+_KNOWN_PANEL_KEYS = {
+    "friendly_name",
+    "account_number",
+    "emails_from_address",
+    "emails_from_name",
+    "emails_to",
+    "media_save_path",
+    "email_media",
+    "serial_port",
+    "pin",
+}
 
 
 @dataclasses.dataclass
@@ -41,6 +53,8 @@ class PanelSettings:
     email_media: Optional[bool] = None
     serial_port: Optional[str] = None
     pin: Optional[str] = None
+    # Any other keys found in the section. Not used by this service, but available to plugins.
+    extra: dict[str, Any] = dataclasses.field(default_factory=dict)
 
     @property
     def is_serial(self) -> bool:
@@ -58,6 +72,7 @@ class PanelSettings:
             email_media=data.get("email_media"),
             serial_port=data.get("serial_port"),
             pin=data.get("pin"),
+            extra={key: value for key, value in data.items() if key not in _KNOWN_PANEL_KEYS},
         )
 
 
@@ -101,6 +116,9 @@ class Config:
     log_backup_count: int = 5
     ssl_cert_file: str = "ssl/yale-home-system-cert.pem"
     ssl_key_file: str = "ssl/yale-home-system-key.pem"
+    # Modules to load as plugins, and the settings of each from its [plugin.<module name>] table.
+    plugins: list[str] = dataclasses.field(default_factory=list)
+    plugin_settings: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
 
     @staticmethod
     def load(path: str | Path) -> "Config":
@@ -147,5 +165,11 @@ class Config:
         ssl_section = raw.get("ssl", {})
         settings.ssl_cert_file = ssl_section.get("cert_file", settings.ssl_cert_file)
         settings.ssl_key_file = ssl_section.get("key_file", settings.ssl_key_file)
+
+        plugins = section.get("plugins", [])
+        if not isinstance(plugins, list) or not all(isinstance(p, str) and p.strip() for p in plugins):
+            raise ValueError('plugins must be a list of module names, i.e. plugins = ["my_plugin"]')
+        settings.plugins = [p.strip() for p in plugins]
+        settings.plugin_settings = {name: dict(value) for name, value in (raw.get("plugin") or {}).items()}
 
         return settings
