@@ -78,6 +78,10 @@ class Panel(abc.ABC):
     max_signal_strength: int
 
     @abc.abstractmethod
+    def signal_strength(self, rssi: int) -> int:
+        ...
+
+    @abc.abstractmethod
     def get_history(self) -> list[HistoryEntry]:
         ...
 

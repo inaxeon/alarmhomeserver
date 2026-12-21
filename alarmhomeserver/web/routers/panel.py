@@ -451,7 +451,7 @@ async def walk_test_stream(identifier: str, request: Request):
             device_name=signal.device.name if signal.device else None,
             rssi=signal.rssi,
             max_rssi=alarm.max_signal_strength,
-            strength=max(1, min(10, round(signal.rssi * 10 / max(1, alarm.max_signal_strength)))),
+            strength=alarm.signal_strength(signal.rssi),
         )
         loop.call_soon_threadsafe(queue.put_nowait, dto)
 

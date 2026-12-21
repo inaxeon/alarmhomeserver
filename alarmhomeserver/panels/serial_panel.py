@@ -9,12 +9,8 @@ serial_panel.py:
 Interface for CTC-1160 and CTC-8000. Both require a firmware patch before
 this can be used. Details TBC.
 
-Significant differences to other panel types:
-
-- No per-user CID report setting, no device bypass and no RSSI in walk test.
-- Entry and exit delays are the only "arm" settings. There is one set for both
-  Away and Home arm and sounds are simply on/off.
-- Real time log events ('K' messages) are forwarded to the CID service.
+- CTC-1160 is sold as the Yale HSA6400
+- CTC-8000 is sold as the Yale EF-PANEL
 --------------------------------------------------------------------------------
 This program is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public License
@@ -35,6 +31,7 @@ from __future__ import annotations
 
 import datetime
 import logging
+import math
 import re
 import threading
 from typing import Callable, Optional
@@ -66,14 +63,14 @@ USER_SLOTS = 4
 MAX_USER_NAME_LENGTH = 10
 MAX_DEVICE_NAME_LENGTH = 11
 
-# The type of panel is discovered by the version command (V PROTOCOL_VERSION FIRMWARE_VERSION).
+# The type of panel is discovered prefix of the firmware version string
 _FIRMWARE_PANEL_TYPES = {"E8K": PanelType.CTC_8000, "E1160": PanelType.CTC_1160}
 
 
 def serial_panel_type(firmware_version: str) -> Optional[PanelType]:
     return next((t for prefix, t in _FIRMWARE_PANEL_TYPES.items() if firmware_version.startswith(prefix)), None)
 
-# There is no RSSI in the serial protocol so walk test always reports full strength.
+CTC_8000_MAX_SIGNAL_STRENGTH = 60
 MAX_SIGNAL_STRENGTH = 10
 
 # Delays are held in the panel in units of ten seconds: 0 (disabled) to 70 seconds.
@@ -217,7 +214,14 @@ class SerialPanel(BasePanel):
 
     @property
     def max_signal_strength(self) -> int:
-        return MAX_SIGNAL_STRENGTH
+        return CTC_8000_MAX_SIGNAL_STRENGTH if self._type == PanelType.CTC_8000 else MAX_SIGNAL_STRENGTH
+
+    def signal_strength(self, rssi: int) -> int:
+        if self._type != PanelType.CTC_8000:
+            return super().signal_strength(rssi)
+        # Scaling the raw RSSI logarithmically seems to work pretty well. We could dig around in the EF-IPBOX firmware for the proper proper approach but eh...
+        rssi = max(0, min(rssi, CTC_8000_MAX_SIGNAL_STRENGTH))
+        return max(1, min(10, round(10 * math.log1p(rssi) / math.log1p(CTC_8000_MAX_SIGNAL_STRENGTH))))
 
     def initialise(self) -> bool:
         self._alarm_data_loaded = False
@@ -787,16 +791,19 @@ class SerialPanel(BasePanel):
         return bool(value & 0x10) and not value & 0x08
 
     def _handle_walk_event(self, line: str) -> None:
-        match = re.fullmatch(r"J (\d+)", line)
+        match = re.fullmatch(r"J (\d+)(?: (\d+))?", line)
         if match is None:
             return
 
         device = next((d for d in self._devices if d.index == int(match[1])), None)
-        self.log_info(f"Walk test device notification: '{device and device.name}'")
+        rssi = self.max_signal_strength
+        if self._type == PanelType.CTC_8000 and match[2] is not None:
+            rssi = min(int(match[2]), rssi)
+        self.log_info(f"Walk test device notification: '{device and device.name}' RSSI: {rssi}")
 
         if self._walk_test_notifier:
             self._walk_test_notifier(
-                WalkNotification(alarm=self, context=self._special_state_context, device=device, rssi=MAX_SIGNAL_STRENGTH)
+                WalkNotification(alarm=self, context=self._special_state_context, device=device, rssi=rssi)
             )
 
     def _handle_learn_event(self, line: str) -> None:

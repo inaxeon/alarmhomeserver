@@ -134,8 +134,7 @@ class PanelManager:
             self._log_serial_connect_failure(identifier, f"Could not open serial port {settings.serial_port}: {ex}")
             return
 
-        # The handshake is a version query. It needs no PIN. The reply is V PROTOCOL_VERSION FIRMWARE_VERSION and the type of panel is
-        # told by the start of the firmware version.
+        # Use a version query as the initial handshake
         reply = transport.send_command("V ?", "V", 3)
         match = re.fullmatch(r"V (\d+) (\S+)", reply or "")
         if match is None:
@@ -245,8 +244,7 @@ class PanelManager:
 
     def get_panels(self):
         with self._lock:
-            # Still-initialising alarms are hidden here - using one before its own initial data
-            # load has finished would clash with it over the same single-command transport slot.
+            # Initialising alarms are hidden until initial data is loaded from them
             return [a for a in self._active_alarms if a.is_ready]
 
     def get_or_create_http_polling_alarm(self, mac_address: str, initial_polling_xml: str, ip_address: Optional[str]):

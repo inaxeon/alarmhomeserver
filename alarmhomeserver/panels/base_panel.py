@@ -121,6 +121,9 @@ class BasePanel(Panel):
     def max_signal_strength(self) -> int:
         ...
 
+    def signal_strength(self, rssi: int) -> int:
+        return max(1, min(10, round(rssi * 10 / max(1, self.max_signal_strength))))
+
     @abc.abstractmethod
     def initialise(self) -> bool:
         ...
