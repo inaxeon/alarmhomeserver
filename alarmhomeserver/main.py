@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import signal
 import sys
 import uvicorn
 
@@ -70,12 +71,21 @@ async def async_main(config_path: str) -> None:
     loop = asyncio.get_running_loop()
 
     try:
-        import signal
-
         for sig in (signal.SIGINT, signal.SIGTERM):
             loop.add_signal_handler(sig, stop_event.set)
     except (NotImplementedError, AttributeError):
-        pass
+        # Windows has no event loop signal handlers. There, Ctrl+C and Ctrl+Break (which is what a service
+        # wrapper sends to stop a process) arrive as ordinary signals on the main thread instead.
+        def _request_stop(signum, frame) -> None:
+            loop.call_soon_threadsafe(stop_event.set)
+
+        for name in ("SIGINT", "SIGBREAK"):
+            handled = getattr(signal, name, None)
+            if handled is not None:
+                try:
+                    signal.signal(handled, _request_stop)
+                except ValueError:
+                    pass  # Not the main thread (i.e. embedded in another program): whoever hosts us owns the signals.
 
     async def _serve_or_warn(label: str, server: uvicorn.Server, critical: bool) -> None:
         nonlocal startup_failed
