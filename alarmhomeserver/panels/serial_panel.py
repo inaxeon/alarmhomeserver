@@ -235,6 +235,10 @@ class SerialPanel(BasePanel):
         except Exception:
             self.logger.exception("Failure loading alarm data")
 
+        if self._alarm_data_loaded and self._mode == PanelMode.Disarm:
+            # Refresh the clock if disarmed
+            self.set_clock(datetime.datetime.now())
+
         return self._alarm_data_loaded
 
     def ping(self) -> bool:
