@@ -205,14 +205,6 @@ class CidService:
                 user = self._get_user_by_index(panel, panel.last_mode_change_user, no_default=True)
                 if user:
                     subject += f" ({user.name})"
-            elif event_type == EventType.HomeArmGeneral:
-                # "small yaukoz" only sends this for Home Arm. "Zone" can be either a user or a device -
-                # there's no way to know which, so make a best-effort guess like the original.
-                user = self._get_user_by_index(panel, message.zone, no_default=True)
-                if user:
-                    subject += f"App ({user.name})"
-                else:
-                    subject += device.name if device else ""
             else:
                 subject += device.name if device else ""
 

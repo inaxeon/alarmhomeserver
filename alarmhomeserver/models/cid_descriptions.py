@@ -179,7 +179,7 @@ _PREPOSITIONS: dict[EventType, Optional[str]] = {
 }
 
 # Periodic Tests are sent every 24 hours and get quite annoying so silence them
-_IGNORED = {EventType.PeriodicTest}
+_IGNORED = {EventType.PeriodicTest, EventType.HomeArmGeneral, EventType.AccessReport}
 
 # Translation table to map between Tele panel/smart hub events
 _TELE_EVENTS: dict[tuple[int, bool], EventType] = {
