@@ -60,8 +60,8 @@ from alarmhomeserver.panels.base_panel import BasePanel
 PROTOCOL_VERSION = 1
 COMMAND_TIMEOUT_SECONDS = 5.0
 USER_SLOTS = 4
-MAX_USER_NAME_LENGTH = 10
-MAX_DEVICE_NAME_LENGTH = 11
+MAX_USER_NAME_LENGTH = 15
+MAX_DEVICE_NAME_LENGTH = 15
 
 # The type of panel is discovered prefix of the firmware version string
 _FIRMWARE_PANEL_TYPES = {"E8K": PanelType.CTC_8000, "E1160": PanelType.CTC_1160}
